@@ -10,10 +10,10 @@ Nguồn chuẩn duy nhất. Trạng thái: Đạt / Chưa làm / Hỏng (cập n
 | R3 | PDF tạo ra nhúng font TTF tiếng Việt (DejaVu Sans/Noto Sans/Be Vietnam Pro) | Đạt cho Word/Excel → PDF (LibreOffice nhúng Liberation/DejaVu, app báo font đã nhúng chưa); PDF tách trang là bản sao, giữ nguyên font gốc |
 | R4 | Phát hiện font cũ VnTime/VNI/TCVN3 và đổi sang Unicode | Chưa làm |
 | R5 | OCR Tesseract `vie+eng`; tiền xử lý: xoay thẳng, khử nghiêng, đen trắng, 300 DPI | Đạt một phần (khử nghiêng nhỏ ±5°; chưa tự xoay trang ngược 90°/180°) |
-| R6 | Luôn có bước "Xem trước kết quả" trước khi tải | Đạt (cho PDF→Excel) |
+| R6 | Luôn có bước "Xem trước kết quả" trước khi tải | Đạt (PDF→Excel/Word, Word/Excel→PDF, tách trang, dịch tài liệu) |
 | R7 | Tự nhận biết PDF có lớp chữ hay PDF scan, và báo cho người dùng | Đạt |
 | R8 | Nhật ký thao tác (tên file, thời gian, loại, kết quả) vào bảng Supabase `pdf_tool_log` | Đạt khi đã khai báo SUPABASE_URL và SUPABASE_KEY (khóa publishable); đã thử ghi bằng quyền ẩn danh |
-| R9 | Chạy được trên Windows và triển khai Streamlit Community Cloud + GitHub | Online: Đạt (16/11, kho GitHub công khai `bhnguyen071080-gif/pdf-converter`, app Streamlit Cloud, khóa Supabase đặt trong Secrets). Windows: có hướng dẫn README, chưa thử trên máy thật |
+| R9 | Chạy được trên Windows và triển khai Streamlit Community Cloud + GitHub | Online: Đạt (16/11, kho GitHub công khai `bhnguyen071080-gif/pdf-converter`, app Streamlit Cloud, khóa Supabase đặt trong Secrets). Kiểm lại 1/12: chạy tốt (app ngủ khi lâu không dùng, đánh thức ≈ 6 phút; lỗi "Error running app" → Manage app → ⋮ → Reboot app). Windows: có hướng dẫn README, chưa thử trên máy thật |
 
 ## Chức năng
 | Mã | Yêu cầu | Trạng thái |
@@ -50,8 +50,12 @@ Yêu cầu của người dùng: có tài liệu chuyên ngành kỹ thuật thi
 Xung đột với phần đã làm: không (OCR thêm tham số ngôn ngữ, mặc định vẫn `vie+eng`; luồng PDF→Excel/Word không đổi).
 | Mã | Yêu cầu | Trạng thái |
 |---|---|---|
-| R25 | Chọn ngôn ngữ gốc và ngôn ngữ đích: Việt, Anh, Đức, Nhật, Trung giản thể, Trung phồn thể; chọn trang cần dịch | Đạt (thử với dịch vụ giả; dịch vụ thật chỉ chạy được trên máy có Internet – kiểm khi chạy online) |
+| R25 | Chọn ngôn ngữ gốc và ngôn ngữ đích: Việt, Anh, Đức, Nhật, Trung giản thể, Trung phồn thể; chọn trang cần dịch | Đạt (dịch vụ giả + dịch thật trên bản online 30/11) |
 | R26 | OCR đúng ngôn ngữ gốc (Tesseract eng/deu/jpn/chi_sim/chi_tra + vie, model "best" đi kèm dự án); trang có lớp chữ thì trích trực tiếp | Đạt. Hạn chế: tiếng Trung/Nhật đọc sai chữ lẻ ở chữ nhỏ → sửa ở cột "Gốc" rồi tích "Dịch lại" |
-| R27 | Dịch bằng dịch vụ miễn phí: MyMemory, hết hạn mức tự chuyển Google (web, không chính thức); từ điển thuật ngữ cảng biển Anh/Đức → Việt, người dùng bổ sung; bộ nhớ đệm; bắt buộc tích đồng ý gửi văn bản ra ngoài; nút "Dịch thử" | Đạt (logic). Hạn chế: chất lượng do dịch vụ quyết định; MyMemory ~5.000 ký tự/ngày (50.000 nếu nhập email) |
+| R27 | Dịch bằng dịch vụ miễn phí: MyMemory, hết hạn mức tự chuyển Google (web, không chính thức); từ điển thuật ngữ cảng biển Anh/Đức → Việt, người dùng bổ sung; bộ nhớ đệm; bắt buộc tích đồng ý gửi văn bản ra ngoài; nút "Dịch thử" | Đạt (logic + dịch thật bằng MyMemory trên bản online 30/11). Hạn chế: chất lượng do dịch vụ quyết định, ô "Part" có thể dịch thành "Từng Phần (Part)" → thêm thuật ngữ "Part = Phụ tùng"; MyMemory ~5.000 ký tự/ngày (50.000 nếu nhập email) |
 | R28 | Giữ nguyên hình vẽ/ảnh: ảnh nhúng + bản vẽ vector (trang có lớp chữ), vùng hình (trang scan); chữ trong hình giữ nguyên, không dịch | Đạt (thử với PDF mẫu). Hạn chế: hình chèn thành ảnh nối theo dòng văn bản (không đặt đúng tọa độ tuyệt đối); con dấu/chữ ký không đưa vào bản dịch |
 | R29 | Xem trước và sửa bảng Gốc/Bản dịch trước khi xuất; xuất Word (.docx) hoặc PDF (qua LibreOffice) có xem trước trang; chữ Nhật/Trung dùng font Noto CJK | Đạt. Hạn chế: bố cục dựng lại theo dòng chảy văn bản (đoạn, bảng, hình), không giống từng điểm ảnh bản gốc |
+
+## Kiểm tra hoàn thiện 1/12/2026
+Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
+Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-01 – Kiểm tra hoàn thiện
+**Sửa:** `ui_split.py`: tab tách trang lỗi khi PDF chỉ 1 trang (giá trị mặc định "Số trang mỗi nhóm" vượt tối đa) → `min(2, max(1, n))` (ed230e8).
+**Thêm:** `tests/data/` file mẫu (PDF Việt 3 trang, PDF Anh kỹ thuật, Word, Excel).
+**Kiểm online:** 30/11 app báo "Error running app" → Reboot app, chạy lại bình thường; dịch thật bằng MyMemory đạt. 1/12: tách trang, PDF→Excel/Word, Word→PDF, tab Dịch đều chạy; số liệu và dấu tiếng Việt đúng. Lưu ý: app ngủ khi lâu không dùng, đánh thức ≈ 6 phút.
+**Ảnh hưởng:** không đổi chức năng; hồi quy 17/17 đạt.
+
 ## 2026-11-19 – Dịch tài liệu kỹ thuật (R25–R29)
 **Thêm:** tab "🌐 Dịch tài liệu" (`ui_translate.py`); `translate_utils.py` (MyMemory → Google dự phòng, cắt đoạn ≤400 byte, bộ nhớ đệm, thuật ngữ, bắt lỗi hết hạn mức); `glossary.py` (khoảng 100 thuật ngữ thiết bị cảng Anh/Đức → Việt); `translate_doc.py` (gộp dòng thành đoạn, dựng Word có hình giữ nguyên, font Đông Á cho Nhật/Trung); `figure_utils.py` (nhận hình vẽ/ảnh trên trang có lớp chữ và trang scan); `ocr_utils.py` nhận ngôn ngữ OCR theo từng yêu cầu (vie/eng/deu/jpn/chi_sim/chi_tra), `tessdata/` thêm 4 model "best" (+49 MB); `packages.txt` thêm fonts-noto-cjk.
 **Sửa nhỏ:** `pdf_to_excel.convert_pdf` thêm tham số `lang`, `figures` (mặc định như cũ); `pdf_to_word._set_font` đặt được font Đông Á; trang có lớp chữ ghi thêm `xr`, `h` cho dòng chữ.
