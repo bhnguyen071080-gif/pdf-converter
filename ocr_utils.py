@@ -270,6 +270,8 @@ def _refine_line(gray: np.ndarray, ln: dict) -> dict:
         b0 = _base(ln["text"])
         # chỉ xét bản có cùng chữ cái nền (khác nhau chủ yếu ở dấu) và độ tin cậy không quá thấp
         ok = [c for c in cands if c["conf"] >= top - 15 and SequenceMatcher(None, b0, _base(c["text"])).ratio() >= 0.85]
+        if not ok:  # không bản nào hợp lệ (vd. bản gốc tin cậy thấp, bản khác lệch chữ nền) -> giữ bản gốc, không báo lỗi
+            return ln
         return max(ok, key=lambda c: (_n_marks(c["text"]), c["conf"]))
     for v in make_variants(crop):
         m = _merge_lines(_ocr_variant(v, 7, SCALE), x0, y0)

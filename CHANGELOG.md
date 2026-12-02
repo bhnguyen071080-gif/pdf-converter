@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-02 (sau) – Sửa lỗi sập khi đọc dòng chữ lớn
+**Sửa:** `ocr_utils._refine_line`: khi không bản đọc lại nào hợp lệ thì giữ bản gốc (trước đó báo `ValueError: max() iterable argument is empty` và dừng cả quá trình chuyển, gặp ở file mẫu VT DVSC 23-09).
+**Đo:** bản 12/02 chậm gần gấp đôi bản 18/11 (file mẫu 8 trang: 108 giây → 224 giây, máy 2 nhân). Mỗi trang gọi Tesseract khoảng 160–180 lần ở vùng nhỏ (ô bảng, dòng), mỗi lần mất ~0,28 giây vì phải nạp lại model.
+**Ảnh hưởng:** chỉ sửa lỗi; hồi quy 17/17 đạt.
+
 ## 2026-12-02 – Bố cục PDF scan → Word giống bản gốc hơn
 **Sửa:** `ocr_utils.py`: tiêu đề/chữ lớn đọc lại ở nhiều tỉ lệ, chọn bản đủ dấu (BIÊN BẢN KIỂM TRA không còn mất dấu); ô bảng chữ lớn đọc ở tỉ lệ 1.0.
 **Thêm:** `pdf_to_excel.py`: dò khung chữ nhật nhỏ ("Mẫu: BM…"), gạch chân, chữ đậm, chiều cao bảng. `pdf_to_word.py`: khung viền, gạch chân, đậm đúng chỗ, cỡ chữ theo trang, dòng nhiều cột/dòng dài tự thu cỡ để vừa 1 hàng, lề trên dưới 0,35".
