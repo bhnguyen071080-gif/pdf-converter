@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-02 (chiều) – Nâng cấp tốc độ và cơ chế hỏi lại (R30, R31, R32)
+**Thêm:** `ocr_utils.py`: đọc chữ bằng tesserocr (gọi Tesseract trong tiến trình, nạp model một lần), tự dùng lại pytesseract nếu thiếu hoặc lỗi; `ocr_text_conf`; dòng chữ lớn chỉ đọc lại ở 2 tỉ lệ (0,7 và 1,0) thay vì 5. `pdf_to_excel.py`: dòng/ô độ tin cậy < 85% kèm ảnh gốc (`crop`, `review`). `app.py`: cảnh báo số chỗ chưa chắc, ô tích "Chỉ hiện chỗ chưa chắc chắn", ảnh gốc + ô sửa nhanh, nhớ kết quả đã chuyển. `requirements.txt`: tesserocr (Python 3.11–3.13; có sẵn bản dựng cho Linux và Windows). Thêm bài kiểm `test_tsv_parse_and_engine_agree`.
+**Đo (8 trang mẫu VT DVSC 23-09, máy 2 nhân):** 210 → 76 giây; giống bản trước 98,8% (thấp nhất 98,2%); ô bảng khớp tuyệt đối 88–100%. Có chữ chuẩn: 30 dòng Việt in 28/30 đúng hoàn toàn ở cả hai bộ máy; PDF mẫu 3 trang Việt 96,8% như nhau.
+**Đã thử và KHÔNG áp dụng:** khử nhiễu medianBlur (-11 giây nhưng ô bảng khớp tụt còn 73–87%).
+**Ảnh hưởng:** kết quả gần như không đổi; các chức năng khác không đổi; hồi quy 18/18 (1 bài bỏ qua do thiếu file mẫu).
+
 ## 2026-12-02 (sau) – Sửa lỗi sập khi đọc dòng chữ lớn
 **Sửa:** `ocr_utils._refine_line`: khi không bản đọc lại nào hợp lệ thì giữ bản gốc (trước đó báo `ValueError: max() iterable argument is empty` và dừng cả quá trình chuyển, gặp ở file mẫu VT DVSC 23-09).
 **Đo:** bản 12/02 chậm gần gấp đôi bản 18/11 (file mẫu 8 trang: 108 giây → 224 giây, máy 2 nhân). Mỗi trang gọi Tesseract khoảng 160–180 lần ở vùng nhỏ (ô bảng, dòng), mỗi lần mất ~0,28 giây vì phải nạp lại model.

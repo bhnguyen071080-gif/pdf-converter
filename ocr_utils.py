@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from pathlib import Path
 
 import cv2
@@ -196,12 +197,72 @@ def _group_lines(d: dict, scale: float) -> list[dict]:
     return lines
 
 
-def _ocr_variant(img: np.ndarray, psm: int, scale: float, extra: str = "") -> list[dict]:
-    cfg = f"--oem 1 --psm {psm} -c preserve_interword_spaces=1 {extra}"
+# ---------- Bộ máy OCR ----------
+# Mặc định dùng tesserocr (gọi Tesseract ngay trong tiến trình, nạp model một lần): nhanh gấp ~3 lần so với
+# pytesseract (mỗi lần gọi phải mở tiến trình mới và nạp lại model). Không có tesserocr thì tự dùng pytesseract.
+try:
+    import tesserocr
+    from PIL import Image as _PILImage
+except Exception:  # noqa: BLE001
+    tesserocr = None
+_TR = threading.local()
+_TSV_COLS = ("level", "page_num", "block_num", "par_num", "line_num", "word_num", "left", "top", "width", "height",
+             "conf", "text")
+
+
+def engine_name() -> str:
+    return "tesserocr" if (tesserocr is not None and os.environ.get("PDF_OCR_ENGINE", "auto") != "pytesseract") \
+        else "pytesseract"
+
+
+def _tr_api(lang: str, tdir: str, extra: str):
+    apis = getattr(_TR, "apis", None)
+    if apis is None:
+        apis = _TR.apis = {}
+    key = (lang, tdir, extra)
+    if key not in apis:
+        api = tesserocr.PyTessBaseAPI(path=tdir, lang=lang, oem=tesserocr.OEM.LSTM_ONLY)
+        api.SetVariable("preserve_interword_spaces", "1")
+        toks = extra.split()
+        for i, t in enumerate(toks):  # vd. "-c tessedit_char_whitelist=0123456789"
+            if t == "-c" and i + 1 < len(toks) and "=" in toks[i + 1]:
+                k, v = toks[i + 1].split("=", 1)
+                api.SetVariable(k, v)
+        apis[key] = api
+    return apis[key]
+
+
+def _tsv_to_dict(tsv: str) -> dict:
+    d = {c: [] for c in _TSV_COLS}
+    for row in tsv.split("\n"):
+        f = row.split("\t")
+        if not f or not f[0].isdigit() or len(f) < 11:
+            continue
+        for c, v in zip(_TSV_COLS[:10], f[:10]):
+            d[c].append(int(v))
+        d["conf"].append(float(f[10]))
+        d["text"].append(f[11] if len(f) > 11 else "")
+    return d
+
+
+def _image_to_data(img: np.ndarray, psm: int, extra: str) -> dict:
     lang = cur_lang()
-    cfg += f' --tessdata-dir "{tessdata_dir(lang)}"'
-    d = pytesseract.image_to_data(img, lang=lang, config=cfg, output_type=pytesseract.Output.DICT)
-    return _group_lines(d, scale)
+    tdir = tessdata_dir(lang)
+    if engine_name() == "tesserocr":
+        try:
+            api = _tr_api(lang, tdir, extra)
+            api.SetPageSegMode(int(psm))
+            api.SetImage(_PILImage.fromarray(img))
+            api.Recognize()
+            return _tsv_to_dict(api.GetTSVText(0))
+        except Exception:  # noqa: BLE001  (thiếu model/lỗi lạ -> dùng cách cũ, không để sập)
+            pass
+    cfg = f"--oem 1 --psm {psm} -c preserve_interword_spaces=1 {extra} --tessdata-dir \"{tdir}\""
+    return pytesseract.image_to_data(img, lang=lang, config=cfg, output_type=pytesseract.Output.DICT)
+
+
+def _ocr_variant(img: np.ndarray, psm: int, scale: float, extra: str = "") -> list[dict]:
+    return _group_lines(_image_to_data(img, psm, extra), scale)
 
 
 GOOD_CONF = 88  # dòng/ô đạt ngưỡng này thì không cần OCR lại bằng biến thể khác
@@ -236,6 +297,7 @@ def _n_marks(t: str) -> int:
     return len(_MARKS.findall(t))
 
 
+BIG_SCALES = tuple(float(x) for x in os.environ.get("PDF_BIG_SCALES", "0.7,1.0").split(","))
 BIG_LINE_H = 44  # dòng cao từ mức này (ảnh 300 DPI): phóng 1.5 lần làm Tesseract mất dấu tiếng Việt → đọc lại ở 1.0
 
 
@@ -261,7 +323,7 @@ def _refine_line(gray: np.ndarray, ln: dict) -> dict:
         # chữ lớn: thử nhiều tỉ lệ nhỏ; chọn bản có nhiều dấu tiếng Việt nhất trong số bản đủ tin cậy
         # (lỗi thường gặp là RƠI dấu, hiếm khi thêm dấu sai)
         cands = [ln]
-        for sc in (0.5, 0.6, 0.7, 0.85, 1.0):
+        for sc in BIG_SCALES:
             v = cv2.resize(crop, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA) if sc != 1.0 else crop
             m = _merge_lines(_ocr_variant(v, 7, sc), x0, y0)
             if m:
@@ -288,8 +350,9 @@ def ocr_lines(gray: np.ndarray, psm: int = 6) -> list[dict]:
     return out
 
 
-def ocr_text(gray: np.ndarray, psm: int = 6, extra: str = "") -> str:
-    """OCR một vùng nhỏ (ô bảng): thử biến thể xám trước; chỉ thử Otsu khi độ tin cậy thấp."""
+def ocr_text_conf(gray: np.ndarray, psm: int = 6, extra: str = "") -> tuple[str, float]:
+    """OCR một vùng nhỏ (ô bảng): thử biến thể xám trước; chỉ thử Otsu khi độ tin cậy thấp.
+    Trả (chữ, độ tin cậy 0-100; -1 nếu không đọc được gì)."""
     best_txt, best_conf = "", -1.0
     big = text_height(gray) >= 28  # chữ lớn: đọc ở tỉ lệ 1.0 trước, tránh rơi dấu
     sc = 1.0 if big else SCALE
@@ -302,14 +365,27 @@ def ocr_text(gray: np.ndarray, psm: int = 6, extra: str = "") -> str:
             best_conf, best_txt = conf, "\n".join(l["text"] for l in lines)
         if best_conf >= GOOD_CONF:
             break
-    return best_txt
+    return best_txt, best_conf
+
+
+def ocr_text(gray: np.ndarray, psm: int = 6, extra: str = "") -> str:
+    return ocr_text_conf(gray, psm, extra)[0]
 
 
 def quick_text(gray: np.ndarray, psm: int = 6) -> str:
     """OCR nhanh một lần (không chọn biến thể) cho việc cần tốc độ, ví dụ đọc đầu trang."""
     g = make_variants(gray)[0]
     lang = cur_lang()
-    return pytesseract.image_to_string(g, lang=lang, config=f'--oem 1 --psm {psm} --tessdata-dir "{tessdata_dir(lang)}"')
+    tdir = tessdata_dir(lang)
+    if engine_name() == "tesserocr":
+        try:
+            api = _tr_api(lang, tdir, "")
+            api.SetPageSegMode(int(psm))
+            api.SetImage(_PILImage.fromarray(g))
+            return api.GetUTF8Text()
+        except Exception:  # noqa: BLE001
+            pass
+    return pytesseract.image_to_string(g, lang=lang, config=f'--oem 1 --psm {psm} --tessdata-dir "{tdir}"')
 
 
 def ocr_digits(gray: np.ndarray) -> str:

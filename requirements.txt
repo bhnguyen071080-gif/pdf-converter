@@ -9,3 +9,4 @@ pytesseract
 reportlab
 python-docx
 pillow
+tesserocr>=2.8; python_version >= "3.11" and python_version < "3.14"

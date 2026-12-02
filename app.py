@@ -1,6 +1,8 @@
 """Ứng dụng chuyển đổi PDF (Streamlit): tách trang, PDF -> Excel/Word, Word/Excel -> PDF."""
 from __future__ import annotations
 
+import copy
+import hashlib
 import time
 
 import pandas as pd
@@ -24,6 +26,12 @@ style.banner()
 KIND_TEXT = {"text": "PDF có lớp chữ (trích trực tiếp, không cần OCR)",
              "scan": "PDF scan/ảnh chụp (dùng OCR Tesseract vie+eng)",
              "mixed": "PDF hỗn hợp (trang nào có chữ thì trích, trang scan thì OCR)"}
+
+
+@st.cache_resource
+def result_cache() -> dict:
+    """Bộ nhớ kết quả PDF→Excel/Word dùng chung giữa các lần chạy (mất khi app khởi động lại)."""
+    return {}
 
 
 def secret(name: str):
@@ -74,14 +82,23 @@ def pdf_side():
 
         n_do = len(pages) if pages else total
         if kind != "text" or force_ocr:
-            st.caption(f"Ước tính: OCR khoảng 20–40 giây mỗi trang → {n_do} trang ≈ {n_do * 30 // 60 + 1} phút.")
+            st.caption(f"Ước tính: OCR khoảng 10–15 giây mỗi trang → {n_do} trang ≈ {n_do * 12 // 60 + 1} phút. "
+                       "Chuyển lại đúng file và trang đã chuyển thì ra ngay (đã nhớ kết quả).")
 
         if st.button("Chuyển đổi và xem trước", type="primary"):
             bar = st.progress(0.0, text="Đang xử lý…")
             t0 = time.time()
             try:
-                k, results = pe.convert_pdf(pdf_bytes, pages, progress=lambda p, m: bar.progress(p, text=m),
-                                            force_ocr=force_ocr)
+                ckey = (hashlib.md5(pdf_bytes).hexdigest(), tuple(pages) if pages else None, bool(force_ocr))
+                cache = result_cache()
+                if ckey in cache:  # đã chuyển đúng file + trang này rồi: dùng lại, không đọc lại
+                    k, results = copy.deepcopy(cache[ckey])
+                else:
+                    k, results = pe.convert_pdf(pdf_bytes, pages, progress=lambda p, m: bar.progress(p, text=m),
+                                                force_ocr=force_ocr)
+                    cache[ckey] = copy.deepcopy((k, results))
+                    while len(cache) > 4:  # giữ tối đa 4 kết quả gần nhất để không tốn bộ nhớ
+                        cache.pop(next(iter(cache)))
                 st.session_state["res"] = {"name": up.name, "results": results, "secs": time.time() - t0}
                 log_ok, log_msg = log_utils.write_log(secret("SUPABASE_URL"), secret("SUPABASE_KEY"), up.name,
                                                       "pdf_to_excel", "ok", {"pages": len(results)})
@@ -104,31 +121,69 @@ def pdf_side():
             st.caption(f"Nhật ký: {st.session_state['log_msg']}")
 
         results = store["results"]
-        tabs = st.tabs([f"Trang {r['page']}" for r in results])
+        # ---- Hỏi lại: các chỗ máy đọc chưa chắc chắn, kèm ảnh gốc để đối chiếu nhanh
+        n_rev = sum(1 for r in results for it in r["items"]
+                    if (it["type"] == "text" and it.get("crop")) or (it["type"] == "table" and it.get("review")))
+        only = False
+        if n_rev:
+            st.warning(f"⚠ Có **{n_rev} chỗ** máy đọc chưa chắc chắn. Ảnh gốc hiện ngay trên từng chỗ; bạn chỉ cần "
+                       "đối chiếu và sửa những chỗ này, phần còn lại máy đã đọc với độ tin cậy cao.")
+            only = st.checkbox("Chỉ hiện chỗ chưa chắc chắn (bỏ tích để xem toàn bộ nội dung)", value=True, key="only_rev")
+        else:
+            st.success("Không có chỗ nào đáng ngờ: mọi dòng/ô đều đọc với độ tin cậy cao.")
+        tabs = st.tabs([f"Trang {r['page']}" + (f" ⚠{sum(1 for it in r['items'] if it.get('crop') or it.get('review'))}"
+                                                 if any(it.get('crop') or it.get('review') for it in r['items']) else "")
+                        for r in results])
         for tab, r in zip(tabs, results):
             with tab:
                 st.caption(f"Cách xử lý: **{'trích lớp chữ' if r['method'] == 'text' else 'OCR'}**"
                            + (f" · đã khử nghiêng {r['angle']}°" if r["method"] == "ocr" and abs(r["angle"]) >= 0.05 else ""))
+                shown = 0
                 for k, it in enumerate(r["items"]):
                     if it["type"] == "text":
+                        if only and not it.get("crop"):
+                            continue
+                        shown += 1
                         txt = " | ".join(t for _, t in it["segments"])
+                        if it.get("crop"):
+                            st.image(it["crop"], caption=f"⚠ Ảnh gốc – độ tin cậy {it['conf']}%")
                         new = st.text_input("dòng", txt, key=f"t{r['page']}_{k}", label_visibility="collapsed")
                         if new != txt:  # người dùng sửa -> gộp thành một đoạn
                             it["segments"] = [(it["segments"][0][0], new)]
                     elif it["type"] == "image":
+                        if only:
+                            continue
                         ci, cj = st.columns([1, 5])
                         ci.image(it["png"], width="stretch")
                         it["keep"] = cj.checkbox(f"Giữ {it['kind']} (ảnh nguyên trạng) – vị trí gần dòng y={it['y']}",
                                                  value=it.get("keep", True), key=f"i{r['page']}_{k}")
                     else:
-                        st.markdown("**Bảng**")
+                        if only and not it.get("review"):
+                            continue
+                        shown += 1
+                        st.markdown("**Bảng**" + (f" – {len(it['review'])} ô chưa chắc chắn" if it.get("review") else ""))
+                        if only:  # chỉ các ô đáng ngờ: ảnh gốc + ô sửa nhanh
+                            for rv in it["review"]:
+                                ca, cb = st.columns([3, 2])
+                                ca.image(rv["png"], caption=f"⚠ Hàng {rv['r'] + 1}, cột {rv['c'] + 1} – độ tin cậy {rv['conf']}%")
+                                cur = it["cells"][rv["r"]][rv["c"]]
+                                new = cb.text_input("ô", cur, key=f"rc{r['page']}_{k}_{rv['r']}_{rv['c']}",
+                                                    label_visibility="collapsed")
+                                if new != cur:
+                                    it["cells"][rv["r"]][rv["c"]] = new
+                            continue
                         df = pd.DataFrame(it["cells"])
                         hdr = it["header_rows"]
                         edited = st.data_editor(df, key=f"d{r['page']}_{k}", width="stretch",
                                                 hide_index=True, num_rows="fixed")
                         it["cells"] = edited.fillna("").astype(str).values.tolist()
+                        if it.get("review"):
+                            st.caption("Ô chưa chắc chắn: " + ", ".join(f"({v['r'] + 1},{v['c'] + 1})" for v in it["review"])
+                                       + " (hàng, cột). Tích 'Chỉ hiện chỗ chưa chắc chắn' để xem ảnh gốc từng ô.")
                         if it["spans"] and any(rs > 1 or cs > 1 for _, _, rs, cs in it["spans"]):
                             st.caption("Các ô gộp trong bản gốc sẽ được gộp lại khi xuất Excel.")
+                if only and not shown:
+                    st.info("Trang này không có chỗ nào chưa chắc chắn.")
 
         st.divider()
         base = up.name.rsplit(".", 1)[0]

@@ -157,6 +157,40 @@ def test_select_groups_and_range_text():
     assert vd.parse_page_ranges(sp.pages_to_range_text([0, 1, 2, 4]), 10) == [0, 1, 2, 4]   # khứ hồi với ô nhập trang
 
 
+def test_tsv_parse_and_engine_agree():
+    """Bộ máy tesserocr cho kết quả gần như pytesseract (>=95%) trên dòng chữ Việt in rõ; phân tích TSV đúng."""
+    import os
+    import numpy as np
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+    import ocr_utils as ou
+    d = ou._tsv_to_dict("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+                        "1\t1\t0\t0\t0\t0\t0\t0\t100\t50\t-1\t\n5\t1\t1\t1\t1\t1\t10\t5\t40\t20\t91.5\tPhiếu\n")
+    assert d["text"] == ["", "Phiếu"] and d["left"][1] == 10 and d["conf"][1] == 91.5
+    font = None
+    for f in ("fonts/DejaVuSans.ttf", "fonts/NotoSans-Regular.ttf"):
+        if os.path.exists(f):
+            font = ImageFont.truetype(f, 34)
+            break
+    if font is None:
+        print("bỏ qua: thiếu font")
+        return
+    im = Image.new("L", (1500, 70), 255)
+    ImageDraw.Draw(im).text((10, 12), "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", font=font, fill=0)
+    g = np.array(im)
+    if ou.tesserocr is None:
+        print("bỏ qua: chưa cài tesserocr")
+        return
+    os.environ["PDF_OCR_ENGINE"] = "pytesseract"
+    a = ou.ocr_text(g, psm=7)
+    os.environ["PDF_OCR_ENGINE"] = "tesserocr"
+    b = ou.ocr_text(g, psm=7)
+    os.environ.pop("PDF_OCR_ENGINE")
+    import difflib
+    assert difflib.SequenceMatcher(None, a, b).ratio() >= 0.95, (a, b)
+    assert "Quyết định số 12/QĐ-TV" in b and "Đặng" in b, b   # dấu lẻ có thể lệch giữa hai phiên bản Tesseract
+
+
 def test_title_key_fuzzy():
     import pdf_splitter as sp
     assert sp.title_key("CỘNG HÒA\nBIÊN BẢN KIỂM TRA\nXÁC ĐỊNH") == "KIEM TRA"

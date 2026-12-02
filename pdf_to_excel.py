@@ -136,14 +136,32 @@ def _cell_crop(gray, lines_mask, box):
     return cv2.copyMakeBorder(crop, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
 
 
+REVIEW_CONF = 85  # dòng/ô có độ tin cậy dưới mức này sẽ được đánh dấu "chưa chắc chắn" kèm ảnh để người dùng đối chiếu
+
+
 def _ocr_cell(crop) -> str:
+    return _ocr_cell_conf(crop)[0]
+
+
+def _ocr_cell_conf(crop) -> tuple[str, float]:
+    """(chữ, độ tin cậy) của một ô bảng; ô trống trả độ tin cậy 100."""
     if crop is None:
-        return ""
+        return "", 100.0
     single = crop.shape[0] < 130
-    txt = ou.ocr_text(crop, psm=7 if single else 6)
+    txt, conf = ou.ocr_text_conf(crop, psm=7 if single else 6)
     if not txt:
-        txt = ou.ocr_text(crop, psm=8 if single else 6)
-    return ou.clean_text(txt).replace("\n", " ") if single else ou.clean_text(txt)
+        txt, conf = ou.ocr_text_conf(crop, psm=8 if single else 6)
+    txt = ou.clean_text(txt).replace("\n", " ") if single else ou.clean_text(txt)
+    return txt, (conf if txt else 100.0)
+
+
+def _png(gray_crop, max_w: int = 900) -> bytes:
+    """PNG nhỏ của vùng ảnh xám (để hiện ở bước xem trước)."""
+    h, w = gray_crop.shape[:2]
+    if w > max_w:
+        gray_crop = cv2.resize(gray_crop, None, fx=max_w / w, fy=max_w / w, interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".png", gray_crop)
+    return buf.tobytes() if ok else b""
 
 
 _NUMLIKE = re.compile(r"^[\d.,\-\s]+$")
@@ -180,7 +198,8 @@ def extract_table_scan(gray, region, hmask, vmask, pool) -> dict | None:
     boxes = [(xs[c], ys[r], xs[c + cs], ys[r + rs]) for r, c, rs, cs in spans]
     crops_l = [_cell_crop(gray, lines_mask, b) for b in boxes]
     lang = ou.cur_lang()
-    texts = list(pool.map(lambda c: _in_lang(lang, _ocr_cell, c), crops_l))
+    got = list(pool.map(lambda c: _in_lang(lang, _ocr_cell_conf, c), crops_l))
+    texts = [t for t, _ in got]
     nr, nc = len(ys) - 1, len(xs) - 1
     cells = [["" for _ in range(nc)] for _ in range(nr)]
     crops = {}
@@ -192,8 +211,13 @@ def extract_table_scan(gray, region, hmask, vmask, pool) -> dict | None:
     if any(cs > 1 and r == 0 for r, c, rs, cs in spans) or any(rs > 1 and r == 0 for r, c, rs, cs in spans):
         header_rows = max([r + rs for r, c, rs, cs in spans if r == 0] + [1])
     _fix_numeric_columns(cells, spans, crops, header_rows)
+    # ô chưa chắc chắn (độ tin cậy thấp): giữ ảnh ô để hỏi lại người dùng ở bước xem trước
+    review = []
+    for (r, c, rs, cs), (t, cf), cr in zip(spans, got, crops_l):
+        if t.strip() and cf < REVIEW_CONF and cr is not None and cells[r][c] == t:
+            review.append({"r": r, "c": c, "conf": round(cf), "text": t, "png": _png(cr)})
     return {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "cells": cells,
-            "spans": spans, "header_rows": header_rows}
+            "spans": spans, "header_rows": header_rows, "review": review}
 
 
 # ---------------------------------------------------------------- xử lý trang scan
@@ -289,6 +313,8 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         x0, x1 = words[0][1], max(b for _, _, b in words)
         it = {"type": "text", "y": ln["y"], "x": x0, "w": x1 - x0, "h": ln["h"],
               "conf": round(ln["conf"]), "segments": segs}
+        if it["conf"] < REVIEW_CONF:  # chưa chắc chắn: kèm ảnh dòng gốc để đối chiếu
+            it["crop"] = _png(gray[max(0, ln["y"] - 8): ln["y"] + ln["h"] + 8, max(0, x0 - 8): x1 + 8])
         ul = underline_spans(inv_t, ln)
         if ul:
             it["underline"] = ul
