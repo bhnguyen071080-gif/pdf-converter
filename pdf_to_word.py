@@ -57,16 +57,48 @@ def _line_pitch_pt(items: list[dict]) -> float:
     return (statistics.median(gaps) / DPI * 72) if gaps else 15.0
 
 
-def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pitch_pt: float):
+def _base_size(items: list[dict]) -> float:
+    """Cỡ chữ thân văn bản (pt) suy từ chiều cao dòng trung vị của trang (300 DPI), làm tròn 0,5."""
+    hs = [it["h"] for it in items if it["type"] == "text" and not it.get("boxed") and it.get("h", 0) > 20]
+    if not hs:
+        return SIZE
+    return max(10.0, min(14.0, round(statistics.median(hs) * 72 / DPI / 1.18 * 2) / 2))
+
+
+def _box_paragraph(p, left_in: float, right_in: float):
+    """Viền khung 4 cạnh quanh đoạn (khung chữ nhật như bản gốc)."""
+    pf = p.paragraph_format
+    pf.left_indent, pf.right_indent = Inches(left_in), Inches(right_in)
+    ppr = p._p.get_or_add_pPr()
+    ppr.append(parse_xml(
+        f'<w:pBdr {nsdecls("w")}>' + "".join(
+            f'<w:{e} w:val="single" w:sz="8" w:space="2" w:color="000000"/>' for e in ("top", "left", "bottom", "right"))
+        + "</w:pBdr>"))
+
+
+def _underlined(spans, x_start: int, seg_w: int | None = None) -> bool:
+    return any(x1 - 40 <= x_start <= x2 for x1, x2 in (spans or []))
+
+
+def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pitch_pt: float, size: float = SIZE):
     p = doc.add_paragraph()
     pf = p.paragraph_format
     pf.space_after = Pt(0)
-    pf.line_spacing = Pt(pitch_pt)  # giữ nhịp dòng như bản gốc để trang không bị tràn
+    pf.line_spacing = Pt(max(pitch_pt, size + 1))  # giữ nhịp dòng như bản gốc để trang không bị tràn
     if prev_bottom_px is not None:
         gap_pt = (it["y"] - prev_bottom_px) / DPI * 72
-        pf.space_before = Pt(max(0, min(40, gap_pt - (pitch_pt - 12))))
+        pf.space_before = Pt(max(0, min(40, gap_pt - (pitch_pt - size))))
     segs = [(x, t) for x, t in it["segments"] if t]
     w = it.get("w", 0)
+    ul = it.get("underline")
+    whole_bold = bool(it.get("bold")) or _is_upper(" ".join(t for _, t in segs))
+    if it.get("boxed"):  # khung chữ nhật: đặt đúng vị trí ngang và độ rộng như bản gốc
+        left = max(0.0, it["x"] / DPI - MARGIN_L)
+        right = max(0.0, PAGE_W - MARGIN_R - (it["x"] + w) / DPI)
+        _box_paragraph(p, left, right)
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _set_font(p.add_run(segs[0][1]), size=size, bold=None)
+        return p
     if len(segs) == 1:
         x, t = segs[0]
         center_px = x + w / 2
@@ -75,26 +107,43 @@ def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pi
         else:
             pf.left_indent = Inches(max(0.0, x / DPI - MARGIN_L))
         r = p.add_run(t)
-        _set_font(r, size=SIZE, bold=_is_upper(t) or None)
+        fit1 = size
+        if pf.left_indent is not None or p.alignment != WD_ALIGN_PARAGRAPH.CENTER:
+            avail = TEXT_W - (pf.left_indent.inches if pf.left_indent is not None else 0.0)
+            need = len(t) * size * (0.62 if whole_bold else 0.58 if _is_upper(t) else 0.46) / 72
+            if need > avail > 0.5:
+                fit1 = max(10.0, size * avail / need)  # dòng dài vừa một hàng như bản gốc
+        _set_font(r, size=round(fit1 * 2) / 2, bold=whole_bold or None)
+        if ul and _underlined(ul, x):
+            r.font.underline = True
     else:
-        text, first = [], True
-        for x, t in segs:
-            pos = min(TEXT_W - 0.1, max(0.0, x / DPI - MARGIN_L))
+        poss = [min(TEXT_W - 0.1, max(0.0, x / DPI - MARGIN_L)) for x, _ in segs]
+        fit = size  # thu nhỏ chữ nếu đoạn cuối dài hơn chỗ còn lại (tránh rớt dòng quốc hiệu)
+        for i, (x, t) in enumerate(segs):
+            avail = (poss[i + 1] if i + 1 < len(segs) else TEXT_W) - poss[i]
+            k = 0.66 if (whole_bold or _is_upper(t)) else 0.48
+            need = len(t) * size * k / 72
+            if need > avail > 0.5:
+                fit = min(fit, max(9.0, size * avail / need))
+        first = True
+        for (x, t), pos in zip(segs, poss):
             if first and pos < 0.05:
-                text.append(t)
+                txt = t
             else:
                 pf.tab_stops.add_tab_stop(Inches(pos))
-                text.append("\t" + t)
+                txt = "\t" + t
             first = False
-        r = p.add_run("".join(text))
-        _set_font(r, size=SIZE, bold=_is_upper(" ".join(t for _, t in segs)) or None)
+            r = p.add_run(txt)
+            _set_font(r, size=round(fit * 2) / 2, bold=whole_bold or None)
+            if ul and _underlined(ul, x):
+                r.font.underline = True
     return p
 
 
 _NUMLIKE = re.compile(r"^[\d.,\-/\s]+$")
 
 
-def _add_table(doc, it: dict):
+def _add_table(doc, it: dict, size: float = SIZE):
     cells = it["cells"]
     nr, nc = len(cells), len(cells[0])
     tbl = doc.add_table(rows=nr, cols=nc)
@@ -102,8 +151,8 @@ def _add_table(doc, it: dict):
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     tbl.autofit = False
     tbl._tbl.tblPr.append(parse_xml(  # lề ô gọn như bản scan (đơn vị twip)
-        f'<w:tblCellMar {nsdecls("w")}><w:top w:w="0" w:type="dxa"/><w:left w:w="50" w:type="dxa"/>'
-        '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="50" w:type="dxa"/></w:tblCellMar>'))
+        f'<w:tblCellMar {nsdecls("w")}><w:top w:w="0" w:type="dxa"/><w:left w:w="30" w:type="dxa"/>'
+        '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="30" w:type="dxa"/></w:tblCellMar>'))
     edges = it.get("x_edges") or []
     if len(edges) == nc + 1:
         widths = [(edges[i + 1] - edges[i]) / DPI for i in range(nc)]
@@ -128,7 +177,8 @@ def _add_table(doc, it: dict):
             p = cell.paragraphs[0] if k == 0 else cell.add_paragraph()
             p.paragraph_format.space_after = Pt(0)
             run = p.add_run(part)
-            _set_font(run, size=SIZE - 2, bold=(r < hdr))
+            _set_font(run, size=max(9.0, size - 3.0), bold=(r < hdr))
+            p.paragraph_format.line_spacing = Pt(max(9.0, size - 3.0) + 1.5)  # dòng ô gọn, hàng bảng không phình
             short_num = bool(part.strip()) and bool(_NUMLIKE.match(part.strip())) and len(part.strip()) <= 12
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER if (r < hdr or short_num) else WD_ALIGN_PARAGRAPH.LEFT
         cell.vertical_alignment = 1  # giữa
@@ -165,7 +215,7 @@ def build_docx(results: list[dict], keep_marks: bool = True) -> bytes:
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Inches(PAGE_W), Inches(11.69)
     sec.left_margin, sec.right_margin = Inches(MARGIN_L), Inches(MARGIN_R)
-    sec.top_margin = sec.bottom_margin = Inches(0.5)
+    sec.top_margin = sec.bottom_margin = Inches(0.35)
     st = doc.styles["Normal"]
     _set_font(st, size=SIZE)
     st.paragraph_format.space_after = Pt(0)
@@ -173,6 +223,7 @@ def build_docx(results: list[dict], keep_marks: bool = True) -> bytes:
     for n, res in enumerate(results):
         items = sorted(res["items"], key=lambda i: (i["y"], i["x"]))
         pitch = _line_pitch_pt(items)
+        size = _base_size(items)
         anchors: list[tuple[int, object]] = []  # (y, đoạn văn) để neo ảnh
         prev_bottom = None
         first_par = None
@@ -180,15 +231,15 @@ def build_docx(results: list[dict], keep_marks: bool = True) -> bytes:
             if it["type"] == "image":
                 continue
             if it["type"] == "table":
-                tbl = _add_table(doc, it)
+                tbl = _add_table(doc, it, size)
                 last_y = it["y"]
                 sp = doc.add_paragraph()  # đoạn trống nhỏ sau bảng
                 sp.paragraph_format.line_spacing = Pt(4)
                 _set_font(sp.add_run(""), size=3)
                 anchors.append((it["y"], sp))
-                prev_bottom = it["y"] + sum(len(r[0].split("\n")) for r in it["cells"]) * 55
+                prev_bottom = it["y"] + (it["h"] if it.get("h") else sum(len(r[0].split("\n")) for r in it["cells"]) * 55)
                 continue
-            p = _add_text_item(doc, it, res["width"], prev_bottom, pitch)
+            p = _add_text_item(doc, it, res["width"], prev_bottom, pitch, size)
             anchors.append((it["y"], p))
             prev_bottom = it["y"] + it.get("h", 50)
             if first_par is None:

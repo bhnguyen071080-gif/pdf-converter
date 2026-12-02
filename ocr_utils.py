@@ -11,6 +11,7 @@ import pymupdf  # PyMuPDF
 import pytesseract
 
 import contextvars
+from difflib import SequenceMatcher
 import shutil
 import tempfile
 
@@ -220,13 +221,56 @@ def _merge_lines(lines: list[dict], ox: int = 0, oy: int = 0) -> dict | None:
             "conf": sum(l["conf"] * len(l["text"]) for l in lines) / n}
 
 
+_MARKS = re.compile("[ăâêôơưđĂÂÊÔƠƯĐàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵÀÁẢÃẠẰẮẲẴẶẦẤẨẪẬÈÉẺẼẸỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌỒỐỔỖỘỜỚỞỠỢÙÚỦŨỤỪỨỬỮỰỲÝỶỸỴ]")
+
+
+def _base(t: str) -> str:
+    """Bỏ dấu tiếng Việt, chữ thường, chỉ giữ chữ-số: để so hai bản OCR của cùng một dòng."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", t.replace("đ", "d").replace("Đ", "D"))
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in t if not unicodedata.combining(c)).lower())
+
+
+def _n_marks(t: str) -> int:
+    """Số ký tự có dấu tiếng Việt trong chuỗi."""
+    return len(_MARKS.findall(t))
+
+
+BIG_LINE_H = 44  # dòng cao từ mức này (ảnh 300 DPI): phóng 1.5 lần làm Tesseract mất dấu tiếng Việt → đọc lại ở 1.0
+
+
+def text_height(gray: np.ndarray) -> float:
+    """Chiều cao trung vị của các nét chữ (thành phần liên thông) – ước lượng cỡ chữ trong vùng."""
+    b = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+    _, _, st, _ = cv2.connectedComponentsWithStats(b, 8)
+    h, w = st[1:, cv2.CC_STAT_HEIGHT], st[1:, cv2.CC_STAT_WIDTH]
+    m = (h > 12) & (h < 150) & (w > 4) & (w < h * 2.5)
+    return float(np.median(h[m])) if m.sum() >= 8 else 0.0
+
+
 def _refine_line(gray: np.ndarray, ln: dict) -> dict:
-    """Dòng có độ tin cậy thấp: cắt riêng dòng đó, OCR lại bằng 2 biến thể, giữ bản tốt nhất."""
+    """Dòng có độ tin cậy thấp hoặc chữ lớn: cắt riêng dòng đó, OCR lại, giữ bản tốt nhất.
+    Chữ lớn (tiêu đề, chữ đậm) đọc ở tỉ lệ 1.0 vì phóng 1.5 lần làm rơi dấu (BIÊN BẢN → BIEN BAN)."""
     pad = 10
     H, W = gray.shape
-    x0, y0 = max(0, ln["x"] - pad), max(0, ln["y"] - pad)
+    y0 = max(0, ln["y"] - pad)
+    x0 = max(0, ln["x"] - pad)
     crop = gray[y0: min(H, ln["y"] + ln["h"] + pad), x0: min(W, ln["x"] + ln["w"] + pad)]
     best = ln
+    if ln["h"] >= BIG_LINE_H:
+        # chữ lớn: thử nhiều tỉ lệ nhỏ; chọn bản có nhiều dấu tiếng Việt nhất trong số bản đủ tin cậy
+        # (lỗi thường gặp là RƠI dấu, hiếm khi thêm dấu sai)
+        cands = [ln]
+        for sc in (0.5, 0.6, 0.7, 0.85, 1.0):
+            v = cv2.resize(crop, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA) if sc != 1.0 else crop
+            m = _merge_lines(_ocr_variant(v, 7, sc), x0, y0)
+            if m:
+                cands.append(m)
+        top = max(c["conf"] for c in cands)
+        b0 = _base(ln["text"])
+        # chỉ xét bản có cùng chữ cái nền (khác nhau chủ yếu ở dấu) và độ tin cậy không quá thấp
+        ok = [c for c in cands if c["conf"] >= top - 15 and SequenceMatcher(None, b0, _base(c["text"])).ratio() >= 0.85]
+        return max(ok, key=lambda c: (_n_marks(c["text"]), c["conf"]))
     for v in make_variants(crop):
         m = _merge_lines(_ocr_variant(v, 7, SCALE), x0, y0)
         if m and m["conf"] > best["conf"] + 2:
@@ -235,9 +279,9 @@ def _refine_line(gray: np.ndarray, ln: dict) -> dict:
 
 
 def ocr_lines(gray: np.ndarray, psm: int = 6) -> list[dict]:
-    """OCR cả vùng; các dòng tin cậy thấp được OCR lại riêng từng dòng."""
+    """OCR cả vùng; dòng tin cậy thấp hoặc chữ lớn được OCR lại riêng từng dòng."""
     lines = _ocr_variant(make_variants(gray)[0], psm, SCALE)
-    out = [l if l["conf"] >= GOOD_CONF else _refine_line(gray, l) for l in lines]
+    out = [l if (l["conf"] >= GOOD_CONF and l["h"] < BIG_LINE_H) else _refine_line(gray, l) for l in lines]
     out.sort(key=lambda r: (r["y"], r["x"]))
     return out
 
@@ -245,8 +289,10 @@ def ocr_lines(gray: np.ndarray, psm: int = 6) -> list[dict]:
 def ocr_text(gray: np.ndarray, psm: int = 6, extra: str = "") -> str:
     """OCR một vùng nhỏ (ô bảng): thử biến thể xám trước; chỉ thử Otsu khi độ tin cậy thấp."""
     best_txt, best_conf = "", -1.0
-    for v in make_variants(gray):
-        lines = _ocr_variant(v, psm, SCALE, extra)
+    big = text_height(gray) >= 28  # chữ lớn: đọc ở tỉ lệ 1.0 trước, tránh rơi dấu
+    sc = 1.0 if big else SCALE
+    for v in make_variants(gray, sc):
+        lines = _ocr_variant(v, psm, sc, extra)
         if not lines:
             continue
         conf = sum(l["conf"] * len(l["text"]) for l in lines) / max(1, sum(len(l["text"]) for l in lines))

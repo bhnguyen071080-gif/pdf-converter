@@ -192,11 +192,53 @@ def extract_table_scan(gray, region, hmask, vmask, pool) -> dict | None:
     if any(cs > 1 and r == 0 for r, c, rs, cs in spans) or any(rs > 1 and r == 0 for r, c, rs, cs in spans):
         header_rows = max([r + rs for r, c, rs, cs in spans if r == 0] + [1])
     _fix_numeric_columns(cells, spans, crops, header_rows)
-    return {"type": "table", "y": ys[0], "x": xs[0], "x_edges": xs, "cells": cells,
+    return {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "cells": cells,
             "spans": spans, "header_rows": header_rows}
 
 
 # ---------------------------------------------------------------- xử lý trang scan
+def find_text_boxes(binary: np.ndarray, regions) -> list[tuple[int, int, int, int]]:
+    """Khung chữ nhật nhỏ chứa chữ (vd. ô "Mẫu: BM: 02.08" góc trên phải): trả về (x, y, w, h)."""
+    inv = 255 - binary
+    cnts, _ = cv2.findContours(inv, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for c in cnts:
+        x, y, w, h = cv2.boundingRect(c)
+        if not (150 <= w <= 1300 and 45 <= h <= 220) or cv2.contourArea(c) < 0.8 * w * h:
+            continue
+        if any(x < rx + rw and rx < x + w and y < ry + rh and ry < y + h for rx, ry, rw, rh in regions):
+            continue
+        def edge(a, axis):  # cạnh khung: ≥ 85% vị trí dọc theo cạnh có nét mực (nét mảnh, lệch nhẹ vẫn đạt)
+            return a.max(axis=axis).mean() / 255 > 0.85
+        if not (edge(inv[max(0, y - 2):y + 9, x:x + w], 0) and edge(inv[y + h - 9:y + h + 2, x:x + w], 0)
+                and edge(inv[y:y + h, max(0, x - 2):x + 9], 1) and edge(inv[y:y + h, x + w - 9:x + w + 2], 1)):
+            continue
+        inner = inv[y + 10:y + h - 10, x + 10:x + w - 10]
+        if inner.size and 0.01 < inner.mean() / 255 < 0.45:
+            out.append((x, y, w, h))
+    return out
+
+
+def underline_spans(inv: np.ndarray, ln: dict) -> list[tuple[int, int]]:
+    """Các đoạn gạch chân (x1, x2) ngay dưới dòng chữ `ln` (đường ngang liền ≥ 120 px)."""
+    y0, y1 = ln["y"] + ln["h"] - 4, ln["y"] + ln["h"] + 18
+    band = inv[max(0, y0):y1, max(0, ln["x"] - 10): ln["x"] + ln["w"] + 10]
+    if band.size == 0:
+        return []
+    k = cv2.getStructuringElement(cv2.MORPH_RECT, (120, 1))
+    cols = np.where(cv2.morphologyEx(band, cv2.MORPH_OPEN, k).max(axis=0) > 0)[0]
+    if len(cols) == 0:
+        return []
+    ox = max(0, ln["x"] - 10)
+    spans, a, b = [], cols[0], cols[0]
+    for c in cols[1:]:
+        if c - b > 20:
+            spans.append((int(a) + ox, int(b) + ox)); a = c
+        b = c
+    spans.append((int(a) + ox, int(b) + ox))
+    return spans
+
+
 def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = False) -> dict:
     """img: ảnh trang đã dựng sẵn (dùng khi xử lý song song; dựng ảnh phải làm ở luồng chính vì PyMuPDF không an toàn đa luồng)."""
     if img is None:
@@ -217,7 +259,25 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         text_img[max(0, y - 4): y + h + 4, max(0, x - 4): x + w + 4] = 255  # che bảng, OCR phần còn lại
         if t:
             items.append(t)
+    for bx, by, bw, bh in find_text_boxes(binary, regions):  # ô khung nhỏ (vd. "Mẫu: BM: 02.08")
+        txt = ou.clean_text(ou.ocr_text(gray[by + 8:by + bh - 8, bx + 8:bx + bw - 8], psm=7))
+        text_img[max(0, by - 4): by + bh + 4, max(0, bx - 4): bx + bw + 4] = 255
+        if txt:
+            items.append({"type": "text", "y": by, "x": bx, "w": bw, "h": bh, "conf": 90,
+                          "segments": [(bx + 14, txt)], "boxed": True})
     lines = ou.ocr_lines(text_img, psm=6)
+    inv_t = (255 - binary).copy()  # ảnh nét mực, đã che bảng/khung để dò gạch chân và độ đậm
+    for reg in list(regions):
+        rx, ry, rw, rh = reg
+        inv_t[ry: ry + rh, rx: rx + rw] = 0
+    dens = []
+    for ln in lines:
+        box = inv_t[ln["y"]: ln["y"] + ln["h"], ln["x"]: ln["x"] + ln["w"]]
+        # độ đậm: tỉ lệ mực còn lại sau khi co 2 lần (nét đậm dày hơn nên còn lại nhiều)
+        ln["ink"] = float(cv2.erode(box, np.ones((3, 3), np.uint8), iterations=2).sum() / max(1, box.sum())) if box.size else 0.0
+        if ln["h"] > 20 and ln["ink"] > 0:
+            dens.append(ln["ink"])
+    med_ink = float(np.median(dens)) if dens else 0.0
     # Dấu và chữ ký: giữ nguyên dạng ảnh (R22); bỏ các TỪ rác do nét ký bị đọc nhầm thành chữ
     marks = mk.detect_marks(img, binary, lines, regions, hmask, vmask)
     for ln in lines:
@@ -227,8 +287,14 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         if not segs:
             continue  # dòng chỉ toàn nhiễu -> bỏ
         x0, x1 = words[0][1], max(b for _, _, b in words)
-        items.append({"type": "text", "y": ln["y"], "x": x0, "w": x1 - x0, "h": ln["h"],
-                      "conf": round(ln["conf"]), "segments": segs})
+        it = {"type": "text", "y": ln["y"], "x": x0, "w": x1 - x0, "h": ln["h"],
+              "conf": round(ln["conf"]), "segments": segs}
+        ul = underline_spans(inv_t, ln)
+        if ul:
+            it["underline"] = ul
+        if med_ink and ln["ink"] >= 1.6 * med_ink:
+            it["bold"] = True
+        items.append(it)
     items += marks
     if figures:  # hình vẽ giữ nguyên (R28): chữ OCR nằm trong hình bị bỏ vì đã nằm trong ảnh
         import figure_utils as fu
@@ -294,7 +360,7 @@ def process_text_page(page_idx: int, pdf_bytes: bytes, scale: float = 300 / 72, 
                         cells[ri][ci] = _fix_cid(cells[ri][ci], pm_page, box)
             nc = max(len(r) for r in cells)
             cells = [r + [""] * (nc - len(r)) for r in cells]
-            items.append({"type": "table", "y": int(t.bbox[1] * scale), "x": int(t.bbox[0] * scale),
+            items.append({"type": "table", "y": int(t.bbox[1] * scale), "x": int(t.bbox[0] * scale), "h": int((t.bbox[3] - t.bbox[1]) * scale),
                           "x_edges": [], "cells": cells, "spans": [], "header_rows": 1})
         rest = pg.filter(lambda o: o.get("object_type") != "char" or not any(
             b[0] - 1 <= o["x0"] and o["x1"] <= b[2] + 1 and b[1] - 1 <= o["top"] and o["bottom"] <= b[3] + 1

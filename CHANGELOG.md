@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-02 – Bố cục PDF scan → Word giống bản gốc hơn
+**Sửa:** `ocr_utils.py`: tiêu đề/chữ lớn đọc lại ở nhiều tỉ lệ, chọn bản đủ dấu (BIÊN BẢN KIỂM TRA không còn mất dấu); ô bảng chữ lớn đọc ở tỉ lệ 1.0.
+**Thêm:** `pdf_to_excel.py`: dò khung chữ nhật nhỏ ("Mẫu: BM…"), gạch chân, chữ đậm, chiều cao bảng. `pdf_to_word.py`: khung viền, gạch chân, đậm đúng chỗ, cỡ chữ theo trang, dòng nhiều cột/dòng dài tự thu cỡ để vừa 1 hàng, lề trên dưới 0,35".
+**Kiểm:** 2 trang biên bản VT DVSC → đúng 2 trang Word; hồi quy 17/17.
+**Còn lại:** OCR vẫn có lỗi dấu lẻ ở chữ thường (vd. "tháng", "Chi nhánh"), tiêu đề cột bảng nhỏ; sửa tay ở bước xem trước.
+
 ## 2026-12-01 – Kiểm tra hoàn thiện
 **Sửa:** `ui_split.py`: tab tách trang lỗi khi PDF chỉ 1 trang (giá trị mặc định "Số trang mỗi nhóm" vượt tối đa) → `min(2, max(1, n))` (ed230e8).
 **Thêm:** `tests/data/` file mẫu (PDF Việt 3 trang, PDF Anh kỹ thuật, Word, Excel).
