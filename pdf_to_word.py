@@ -80,6 +80,24 @@ def _underlined(spans, x_start: int, seg_w: int | None = None) -> bool:
     return any(x1 - 40 <= x_start <= x2 for x1, x2 in (spans or []))
 
 
+_SYM_RE = re.compile("([\u2610\u2612])")  # ☐ ☒ (R33)
+
+
+def _add_runs(p, txt: str, size: float, bold):
+    """Thêm chữ vào đoạn; ô tick ☐/☒ dùng font Segoe UI Symbol (Times New Roman không có ký hiệu này), to hơn 2 pt."""
+    runs = []
+    for part in _SYM_RE.split(txt):
+        if not part:
+            continue
+        r = p.add_run(part)
+        if _SYM_RE.fullmatch(part):
+            _set_font(r, name="Segoe UI Symbol", size=size + 2, bold=None)
+        else:
+            _set_font(r, size=size, bold=bold)
+        runs.append(r)
+    return runs
+
+
 def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pitch_pt: float, size: float = SIZE):
     p = doc.add_paragraph()
     pf = p.paragraph_format
@@ -106,16 +124,15 @@ def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pi
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         else:
             pf.left_indent = Inches(max(0.0, x / DPI - MARGIN_L))
-        r = p.add_run(t)
         fit1 = size
         if pf.left_indent is not None or p.alignment != WD_ALIGN_PARAGRAPH.CENTER:
             avail = TEXT_W - (pf.left_indent.inches if pf.left_indent is not None else 0.0)
             need = len(t) * size * (0.62 if whole_bold else 0.58 if _is_upper(t) else 0.46) / 72
             if need > avail > 0.5:
                 fit1 = max(10.0, size * avail / need)  # dòng dài vừa một hàng như bản gốc
-        _set_font(r, size=round(fit1 * 2) / 2, bold=whole_bold or None)
-        if ul and _underlined(ul, x):
-            r.font.underline = True
+        for r in _add_runs(p, t, round(fit1 * 2) / 2, whole_bold or None):
+            if ul and _underlined(ul, x) and r.font.name != "Segoe UI Symbol":
+                r.font.underline = True
     else:
         poss = [min(TEXT_W - 0.1, max(0.0, x / DPI - MARGIN_L)) for x, _ in segs]
         fit = size  # thu nhỏ chữ nếu đoạn cuối dài hơn chỗ còn lại (tránh rớt dòng quốc hiệu)
@@ -133,10 +150,9 @@ def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pi
                 pf.tab_stops.add_tab_stop(Inches(pos))
                 txt = "\t" + t
             first = False
-            r = p.add_run(txt)
-            _set_font(r, size=round(fit * 2) / 2, bold=whole_bold or None)
-            if ul and _underlined(ul, x):
-                r.font.underline = True
+            for r in _add_runs(p, txt, round(fit * 2) / 2, whole_bold or None):
+                if ul and _underlined(ul, x) and r.font.name != "Segoe UI Symbol":
+                    r.font.underline = True
     return p
 
 

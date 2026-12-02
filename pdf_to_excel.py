@@ -27,6 +27,7 @@ from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
 
+import checkbox_utils as cb
 import mark_utils as mk
 import ocr_utils as ou
 
@@ -289,7 +290,15 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         if txt:
             items.append({"type": "text", "y": by, "x": bx, "w": bw, "h": bh, "conf": 90,
                           "segments": [(bx + 14, txt)], "boxed": True})
+    boxes = cb.scan_boxes(binary, real_regions, gray)  # ô vuông tick (R33): dò bằng hình, không để OCR đọc thành chữ rác
+    binary_nb = binary
+    if boxes:
+        binary_nb = binary.copy()
+        for b in boxes:
+            for im, val in ((text_img, 255), (binary_nb, 255)):
+                im[max(0, b["y"] - 4): b["y"] + b["h"] + 4, max(0, b["x"] - 4): b["x"] + b["w"] + 4] = val
     lines = ou.ocr_lines(text_img, psm=6)
+    _insert_boxes(lines, boxes)
     inv_t = (255 - binary).copy()  # ảnh nét mực, đã che bảng/khung để dò gạch chân và độ đậm
     for reg in list(regions):
         rx, ry, rw, rh = reg
@@ -303,7 +312,7 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
             dens.append(ln["ink"])
     med_ink = float(np.median(dens)) if dens else 0.0
     # Dấu và chữ ký: giữ nguyên dạng ảnh (R22); bỏ các TỪ rác do nét ký bị đọc nhầm thành chữ
-    marks = mk.detect_marks(img, binary, lines, regions, hmask, vmask)
+    marks = mk.detect_marks(img, binary_nb, lines, regions, hmask, vmask)
     for ln in lines:
         words = [(t, a, b) for (t, a, b), c in zip(ln["words"], ln["wconf"])
                  if not (c < mk.CONF_DROP and mk.word_in_marks(a, b, ln, marks))]
@@ -313,6 +322,8 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         x0, x1 = words[0][1], max(b for _, _, b in words)
         it = {"type": "text", "y": ln["y"], "x": x0, "w": x1 - x0, "h": ln["h"],
               "conf": round(ln["conf"]), "segments": segs}
+        if ln.get("box_amb"):  # ô tick khó phân biệt có/không dấu: bắt người dùng nhìn ảnh gốc
+            it["conf"] = min(it["conf"], REVIEW_CONF - 5)
         if it["conf"] < REVIEW_CONF:  # chưa chắc chắn: kèm ảnh dòng gốc để đối chiếu
             it["crop"] = _png(gray[max(0, ln["y"] - 8): ln["y"] + ln["h"] + 8, max(0, x0 - 8): x1 + 8])
         ul = underline_spans(inv_t, ln)
@@ -329,6 +340,29 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
             fu.inside((i["x"], i["y"], i.get("w", 0) or 1, i.get("h", 40)), f) for f in figs))] + figs
     items.sort(key=lambda i: (i["y"], i["x"]))
     return {"method": "ocr", "angle": round(angle, 2), "items": items, "width": binary.shape[1]}
+
+
+def _insert_boxes(lines: list[dict], boxes: list[dict]) -> None:
+    """Chèn ký hiệu ☒/☐ vào dòng OCR chứa ô (theo tâm dọc); ô không thuộc dòng nào thì tạo dòng riêng. Sửa trực tiếp `lines`."""
+    for b in boxes:
+        cy = b["y"] + b["h"] / 2
+        near = [ln for ln in lines if ln["y"] - 6 <= cy <= ln["y"] + ln["h"] + 6]
+        sym = cb.symbol(b)
+        if near:
+            ln = min(near, key=lambda l: abs(l["y"] + l["h"] / 2 - cy))
+            pairs = list(zip(ln["words"], ln["wconf"])) + [((sym, b["x"], b["x"] + b["w"]), 100.0)]
+            pairs.sort(key=lambda p: p[0][1])
+            ln["words"], ln["wconf"] = [p[0] for p in pairs], [p[1] for p in pairs]
+            x1 = min(ln["x"], b["x"])
+            x2 = max(ln["x"] + ln["w"], b["x"] + b["w"])
+            ln["x"], ln["w"] = x1, x2 - x1
+        else:
+            ln = {"text": sym, "x": b["x"], "y": b["y"], "w": b["w"], "h": b["h"], "conf": 100.0,
+                  "words": [(sym, b["x"], b["x"] + b["w"])], "wconf": [100.0]}
+            lines.append(ln)
+        if b["amb"]:
+            ln["box_amb"] = True
+    lines.sort(key=lambda r: (r["y"], r["x"]))
 
 
 def _mostly_empty(t: dict) -> bool:
@@ -352,7 +386,7 @@ def split_segments(words, gap: int = 130):
     if cur:
         segs.append((start, ou.clean_text(" ".join(cur))))
     # bỏ đoạn rác ngắn do chữ ký, dấu mộc (ví dụ "<", "//©")
-    return [(x, t) for x, t in segs if len(re.sub(r"\W", "", t)) >= 2]
+    return [(x, t) for x, t in segs if len(re.sub(r"\W", "", t)) >= 2 or any(ch in cb.SYMBOLS for ch in t)]
 
 
 # ---------------------------------------------------------------- xử lý trang có lớp chữ
@@ -373,6 +407,8 @@ def process_text_page(page_idx: int, pdf_bytes: bytes, scale: float = 300 / 72, 
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         pg = pdf.pages[page_idx]
         tables = pg.find_tables()
+        # khung nhỏ ≤ 45 pt (ô tick có nét dấu bên trong) pdfplumber hay nhận nhầm là bảng 1 ô → bỏ, để R33 xử lý
+        tables = [t for t in tables if (t.bbox[2] - t.bbox[0]) > 45 or (t.bbox[3] - t.bbox[1]) > 45]
         if figures:  # bản vẽ kỹ thuật (có đường cong / chỉ 1 cột) hay bị nhận nhầm là bảng -> coi là hình
             import figure_utils as fu
             tables = [t for t in tables if not fu.table_is_drawing(pm_page, t.bbox, len(t.rows[0].cells) if t.rows else 0)]
@@ -391,11 +427,28 @@ def process_text_page(page_idx: int, pdf_bytes: bytes, scale: float = 300 / 72, 
         rest = pg.filter(lambda o: o.get("object_type") != "char" or not any(
             b[0] - 1 <= o["x0"] and o["x1"] <= b[2] + 1 and b[1] - 1 <= o["top"] and o["bottom"] <= b[3] + 1
             for b in bboxes))
+        boxes = cb.text_boxes(pm_page, avoid=bboxes)  # ô vuông tick (R33)
         for ln in rest.extract_text_lines():
+            mine = [b for b in boxes if not b.get("used") and ln["top"] - 3 <= (b["y0"] + b["y1"]) / 2 <= ln["bottom"] + 3]
+            if mine:
+                for b in mine:
+                    b["used"] = True
+                segs = cb.merge_line(ln["chars"], mine)
+                x_l = min([ln["x0"]] + [b["x0"] for b in mine])
+                x_r = max([ln["x1"]] + [b["x1"] for b in mine])
+                items.append({"type": "text", "y": int(ln["top"] * scale), "x": int(x_l * scale),
+                              "xr": int(x_r * scale), "h": int((ln["bottom"] - ln["top"]) * scale),
+                              "segments": [(int(x * scale), ou.clean_text(t)) for x, t in segs]})
+                continue
             items.append({"type": "text", "y": int(ln["top"] * scale), "x": int(ln["x0"] * scale),
                           "xr": int(ln["x1"] * scale), "h": int((ln["bottom"] - ln["top"]) * scale),
                           "segments": [(int(ln["x0"] * scale), ou.clean_text(
                               _fix_cid(ln["text"], pm_page, (ln["x0"], ln["top"], ln["x1"], ln["bottom"]))))]})
+        for b in boxes:  # ô nằm trên dòng không có chữ khác
+            if not b.get("used"):
+                items.append({"type": "text", "y": int(b["y0"] * scale), "x": int(b["x0"] * scale),
+                              "xr": int(b["x1"] * scale), "h": int((b["y1"] - b["y0"]) * scale),
+                              "segments": [(int(b["x0"] * scale), cb.SYM_ON if b["on"] else cb.SYM_OFF)]})
     if figures:
         import figure_utils as fu
         figs = fu.figures_from_text_page(pm_page, bboxes, scale)

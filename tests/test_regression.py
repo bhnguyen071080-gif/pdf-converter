@@ -422,6 +422,101 @@ def test_ocr_german_scan_umlauts():
     assert ou.cur_lang() in ("deu+eng", "vie+eng")
 
 
+# ---------- R33: ô vuông tick ----------
+_TICK_ROWS = [("Có nêu gương", True), ("Tham gia đầy đủ", False), ("Đồng ý", True), ("Biểu dương", False)]
+
+
+def _make_tick_pdf(style: str, side: float = 16, lw: float = 1) -> bytes:
+    """4 dòng, mỗi dòng 1 ô vuông: style 'x' = chữ X, 'check' = dấu ✓ vẽ bằng nét, 'fill' = tô đặc."""
+    pdfmetrics.registerFont(TTFont("DejaVu", str(ROOT / "fonts" / "DejaVuSans.ttf")))
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.setFont("DejaVu", 12)
+    y = 760
+    for label, on in _TICK_ROWS:
+        c.drawString(60, y, label)
+        bx = 60 + c.stringWidth(label, "DejaVu", 12) + 8
+        c.setLineWidth(lw)
+        c.rect(bx, y - 4, side, side, fill=1 if (on and style == "fill") else 0)
+        if on and style == "x":
+            c.drawString(bx + 4, y, "X")
+        elif on and style == "check":
+            c.setLineWidth(1.5)
+            c.line(bx + 3, y + 3, bx + 7, y - 1)
+            c.line(bx + 7, y - 1, bx + 14, y + 9)
+            c.setLineWidth(1)
+        y -= 40
+    c.save()
+    return buf.getvalue()
+
+
+def _tick_to_scan(pdf: bytes, angle: float = 0.0, jpeg: int = 0, dpi: int = 200) -> bytes:
+    import cv2
+    import numpy as np
+    pm = pymupdf.open(stream=pdf, filetype="pdf")[0].get_pixmap(dpi=dpi)
+    img = np.frombuffer(pm.samples, np.uint8).reshape(pm.h, pm.w, pm.n)[:, :, :3].copy()
+    if angle:
+        m = cv2.getRotationMatrix2D((img.shape[1] / 2, img.shape[0] / 2), angle, 1)
+        img = cv2.warpAffine(img, m, (img.shape[1], img.shape[0]), borderValue=(255, 255, 255))
+    if jpeg:
+        img = cv2.imdecode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, jpeg])[1], 1)
+    out = pymupdf.open()
+    out.new_page(width=595, height=842).insert_image(pymupdf.Rect(0, 0, 595, 842), stream=cv2.imencode(".png", img)[1].tobytes())
+    return out.tobytes()
+
+
+def _tick_symbols(res) -> list[str]:
+    return [ch for it in res[0]["items"] if it["type"] == "text" for _, t in it["segments"] for ch in t if ch in "☒☐"]
+
+
+def test_checkbox_text_layer():
+    want = ["☒" if on else "☐" for _, on in _TICK_ROWS]
+    for style in ("x", "check", "fill"):
+        _, res = pe.convert_pdf(_make_tick_pdf(style))
+        assert _tick_symbols(res) == want, (style, _tick_symbols(res))
+    txt = [t for it in res[0]["items"] if it["type"] == "text" for _, t in it["segments"]]
+    assert any(t.startswith("Có nêu gương ☒") for t in txt), txt  # ô nằm đúng sau nhãn
+
+
+def test_checkbox_scan():
+    want = ["☒" if on else "☐" for _, on in _TICK_ROWS]
+    cases = (("x", {}, {"angle": 1.2}), ("check", {}, {"jpeg": 40}), ("fill", {}, {}),
+             ("x", {"side": 20, "lw": 0.5}, {"dpi": 300}))  # ô lớn nét mảnh như phiếu thật (bài học: phải thử cả cỡ này)
+    for style, mk_kw, kw in cases:
+        _, res = pe.convert_pdf(_tick_to_scan(_make_tick_pdf(style, **mk_kw), **kw), force_ocr=True)
+        assert res[0]["method"] == "ocr"
+        assert _tick_symbols(res) == want, (style, _tick_symbols(res))
+
+
+def test_checkbox_no_false_positive_on_text():
+    """Chữ in đậm tròn (o, ô) và bảng không bị nhận nhầm là ô tick."""
+    _, res = pe.convert_pdf(_make_text_pdf())
+    assert _tick_symbols(res) == []
+    assert any(it["type"] == "table" for it in res[0]["items"])
+
+
+def test_checkbox_in_word_uses_symbol_font():
+    import zipfile
+    import pdf_to_word as pw
+    _, res = pe.convert_pdf(_make_tick_pdf("x"))
+    xml = zipfile.ZipFile(io.BytesIO(pw.build_docx(res))).read("word/document.xml").decode()
+    assert "☒" in xml and "☐" in xml and "Segoe UI Symbol" in xml
+
+
+def test_checkbox_faint_mark_asks_review():
+    """Dấu mờ/nhỏ trong ô: vẫn xuất ký hiệu nhưng đưa vào danh sách hỏi lại kèm ảnh gốc (R31)."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.setFont("Helvetica", 12)
+    c.drawString(60, 760, "Co neu guong")
+    c.rect(170, 756, 16, 16)
+    c.circle(178, 764, 1.7, stroke=0, fill=1)
+    c.save()
+    _, res = pe.convert_pdf(_tick_to_scan(buf.getvalue()), force_ocr=True)
+    flagged = [it for it in res[0]["items"] if it["type"] == "text" and it.get("conf", 100) < pe.REVIEW_CONF and it.get("crop")]
+    assert flagged and any("☒" in t for _, t in flagged[0]["segments"])
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

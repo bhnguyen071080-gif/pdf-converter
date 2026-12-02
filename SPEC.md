@@ -59,6 +59,23 @@ Xung đột với phần đã làm: không (OCR thêm tham số ngôn ngữ, m�
 | R31 | Hỏi lại kèm ảnh: dòng/ô đọc độ tin cậy dưới 85% hiện kèm ảnh gốc, vị trí hàng/cột, ô sửa nhanh; tích "Chỉ hiện chỗ chưa chắc chắn"; thẻ trang ghi số chỗ ⚠ | Đạt (2/12, thử giả lập trang 3–4: 9 chỗ). Hạn chế: lỗi dấu lẻ ở dòng độ tin cậy cao vẫn không được đánh dấu |
 | R32 | Nhớ kết quả PDF → Excel/Word theo (file, trang, ép OCR): chuyển lại ra ngay | Đạt (2/12); giữ tối đa 4 kết quả, mất khi app khởi động lại |
 
+## Bổ sung 2/12/2026 – Ô vuông tick trên phiếu/biểu mẫu (R33) và bài học kinh nghiệm
+Nguồn: một phiếu nhận xét có 9 ô tick (người dùng gửi 2/12, không lưu trong kho) chuyển sang Word bị mất/biến dạng cả 9 ô tick: ô trống đọc thành "II", "=", "[L]", "[]"; ô có chữ X mất ô, chỉ còn chữ "X" trơ; PDF có lớp chữ thì ô trống biến mất hoàn toàn nên không biết ô nào đã chọn.
+Xung đột với phần đã làm: không (chỉ thêm bước dò ô vuông; dòng không có ô vuông giữ nguyên).
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R33 | Nhận diện ô vuông tick ở cả PDF có lớp chữ và PDF scan/ảnh: ô đã chọn (có X, ✓ hoặc tô đặc) xuất ☒, ô trống xuất ☐, đúng vị trí trong dòng; không để OCR đọc ô thành chữ rác; ô khó phân biệt thì đưa vào danh sách ⚠ kèm ảnh gốc (R31) | Đạt (2/12): phiếu mẫu 9/9 ô đúng ở cả 2 nhánh; thử giả lập 20/20 (X, ✓ vẽ nét, tô đặc, nghiêng 1,2°, JPEG 40, nhiễu 0,5%); 8 trang scan mẫu không đổi (giống 100%, không ô nhầm). Hạn chế: ô nằm TRONG bảng chưa xử lý; ô dính liền chữ/đường kẻ khác có thể không tách được; ô nhỏ hơn ~3 mm không nhận (tránh nhầm chữ in đậm); dấu mờ (mực 1,5–9%) được hỏi lại kèm ảnh |
+
+**Bài học kinh nghiệm (áp dụng cho mọi lần nâng cấp sau):**
+1. Kiểm chứng bằng chính file người dùng gửi, đối chiếu từng điểm với bản gốc (ở đây là 9 ô tick); chỉ có câu mẫu tiếng Việt là chưa đủ.
+2. Ký hiệu không phải chữ (ô tick, khung, gạch chân, con dấu) phải được dò riêng bằng hình học, không giao cho OCR. OCR chỉ đọc chữ.
+3. Chỗ có thể sai mà hậu quả lớn (đã chọn hay chưa chọn) phải cho người dùng xác nhận bằng ảnh gốc, không tự quyết im lặng.
+4. Mỗi chiều chuyển đổi (có lớp chữ / scan) phải thử riêng; một lỗi thường có mặt ở cả hai nhánh.
+5. Chạy kiểm tra hồi quy phải xem mã thoát, không đưa qua `tail`/`grep` làm mất kết quả; chỉ đẩy lên GitHub khi mã thoát = 0.
+6. Sửa hàm lớn bằng cách thay đoạn văn bản dễ xóa nhầm phần lân cận: sau mỗi sửa phải chạy lại toàn bộ bài kiểm.
+7. Bài kiểm giả lập chưa đủ: mỗi lần sửa thuật toán nhận dạng phải chạy lại trên file thật của người dùng (sửa điều kiện góc ô làm mất 4/9 ô trên phiếu thật dù bài giả lập vẫn đạt; đã thêm ca thử ô lớn nét mảnh 300 DPI).
+8. Đo tỉ lệ "mực" phải đo trên ảnh xám, không đo trên ảnh nhị phân: nhị phân (ngưỡng thích nghi) làm rỗng ô tô đặc.
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

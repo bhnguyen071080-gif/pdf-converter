@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-02 (tối) – Nhận diện ô vuông tick (R33)
+**Nguyên nhân:** phiếu "Phiếu nhận xét đảng viên" chuyển sang Word mất cả 9 ô tick (ô trống thành "II", "=", "[L]"; ô có X mất khung; PDF có lớp chữ thì ô trống biến mất).
+**Thêm:** `checkbox_utils.py`: dò ô vuông bằng hình học – PDF có lớp chữ (nét vẽ/hình chữ nhật, đo mực bên trong), PDF scan (khung kín trên ảnh nhị phân, đo mực trên ảnh xám); ô đã chọn → ☒, ô trống → ☐, chèn đúng vị trí dòng, dòng có ô tách đoạn theo khoảng trống. Ô che khỏi OCR và khỏi dò con dấu. Dấu mờ (mực 1,5–9%) → hỏi lại kèm ảnh (R31). `pdf_to_word.py`: ☒/☐ dùng font Segoe UI Symbol, to hơn 2 pt. `pdf_to_excel.py`: bỏ bảng 1 ô ≤ 45 pt (pdfplumber nhận nhầm ô có dấu tick là bảng); giữ đoạn chỉ có ô tick.
+**Kiểm:** phiếu thật 9/9 đúng ở cả hai nhánh (có lớp chữ, OCR); giả lập 20/20; 8 trang scan VT DVSC giống bản trước 100% (75 giây, không đổi); hồi quy 23/23 (thêm 5 bài ô tick).
+**Sai sót trong lúc làm:** sửa điều kiện góc ô lần đầu làm mất 4/9 ô trên phiếu thật (bài giả lập vẫn đạt) → đã sửa và thêm ca thử ô lớn nét mảnh. Bài học ghi ở SPEC.md.
+**Hạn chế:** ô nằm trong bảng chưa xử lý; ô dính liền chữ/đường kẻ có thể không tách; ô < 3 mm không nhận.
+
 ## 2026-12-02 (chiều) – Nâng cấp tốc độ và cơ chế hỏi lại (R30, R31, R32)
 **Thêm:** `ocr_utils.py`: đọc chữ bằng tesserocr (gọi Tesseract trong tiến trình, nạp model một lần), tự dùng lại pytesseract nếu thiếu hoặc lỗi; `ocr_text_conf`; dòng chữ lớn chỉ đọc lại ở 2 tỉ lệ (0,7 và 1,0) thay vì 5. `pdf_to_excel.py`: dòng/ô độ tin cậy < 85% kèm ảnh gốc (`crop`, `review`). `app.py`: cảnh báo số chỗ chưa chắc, ô tích "Chỉ hiện chỗ chưa chắc chắn", ảnh gốc + ô sửa nhanh, nhớ kết quả đã chuyển. `requirements.txt`: tesserocr (Python 3.11–3.13; có sẵn bản dựng cho Linux và Windows). Thêm bài kiểm `test_tsv_parse_and_engine_agree`.
 **Đo (8 trang mẫu VT DVSC 23-09, máy 2 nhân):** 210 → 76 giây; giống bản trước 98,8% (thấp nhất 98,2%); ô bảng khớp tuyệt đối 88–100%. Có chữ chuẩn: 30 dòng Việt in 28/30 đúng hoàn toàn ở cả hai bộ máy; PDF mẫu 3 trang Việt 96,8% như nhau.
