@@ -17,6 +17,7 @@ import ui_office
 import ui_translate
 import pdf_to_excel as pe
 import pdf_to_word as pw
+import template_utils as tu
 import validators as vd
 
 st.set_page_config(page_title="Chuyển đổi PDF", page_icon="📄", layout="wide")
@@ -72,6 +73,8 @@ def pdf_side():
             force_ocr = st.checkbox("Ép dùng OCR cho mọi trang", value=False,
                                     help="Dùng khi PDF có lớp chữ nhưng bị lỗi font/lỗi dấu.")
 
+        use_tpl = st.checkbox("Dùng biểu mẫu đã biết (tự nhận mẫu, sửa theo mẫu, kiểm tra Cộng = tổng, nhớ chỗ đã sửa)",
+                              value=True, key="use_tpl")
         pages = None
         if page_text.strip():
             try:
@@ -89,13 +92,15 @@ def pdf_side():
             bar = st.progress(0.0, text="Đang xử lý…")
             t0 = time.time()
             try:
-                ckey = (hashlib.md5(pdf_bytes).hexdigest(), tuple(pages) if pages else None, bool(force_ocr))
+                mem = tu.load_memory(secret("SUPABASE_URL"), secret("SUPABASE_KEY")) if use_tpl else None
+                ckey = (hashlib.md5(pdf_bytes).hexdigest(), tuple(pages) if pages else None, bool(force_ocr),
+                        bool(use_tpl), mem["version"] if mem else "")
                 cache = result_cache()
                 if ckey in cache:  # đã chuyển đúng file + trang này rồi: dùng lại, không đọc lại
                     k, results = copy.deepcopy(cache[ckey])
                 else:
                     k, results = pe.convert_pdf(pdf_bytes, pages, progress=lambda p, m: bar.progress(p, text=m),
-                                                force_ocr=force_ocr)
+                                                force_ocr=force_ocr, memory=mem, use_tpl=use_tpl)
                     cache[ckey] = copy.deepcopy((k, results))
                     while len(cache) > 4:  # giữ tối đa 4 kết quả gần nhất để không tốn bộ nhớ
                         cache.pop(next(iter(cache)))
@@ -121,6 +126,12 @@ def pdf_side():
             st.caption(f"Nhật ký: {st.session_state['log_msg']}")
 
         results = store["results"]
+        tpls = [it["tpl"] for r in results for it in r["items"] if it["type"] == "table" and it.get("tpl")]
+        if tpls:
+            nfix = sum(t["fixed"] for t in tpls)
+            st.info(f"📋 Đã nhận ra biểu mẫu **{tpls[0]['name']}** ({len(tpls)} bảng): tiêu đề lấy từ mẫu, "
+                    f"tự sửa **{nfix} ô** theo mẫu (tên phương tiện, giờ/km, số). Chỗ nào vô lý (vd. dòng Cộng ≠ tổng các dòng) "
+                    "được hỏi lại bên dưới. Sửa xong bấm **💾 Ghi nhớ** để tháng sau máy làm đúng hơn.")
         # ---- Hỏi lại: các chỗ máy đọc chưa chắc chắn, kèm ảnh gốc để đối chiếu nhanh
         n_rev = sum(1 for r in results for it in r["items"]
                     if (it["type"] == "text" and it.get("crop")) or (it["type"] == "table" and it.get("review")))
@@ -165,7 +176,11 @@ def pdf_side():
                         if only:  # chỉ các ô đáng ngờ: ảnh gốc + ô sửa nhanh
                             for rv in it["review"]:
                                 ca, cb = st.columns([3, 2])
-                                ca.image(rv["png"], caption=f"⚠ Hàng {rv['r'] + 1}, cột {rv['c'] + 1} – độ tin cậy {rv['conf']}%")
+                                why = rv.get("why") or f"độ tin cậy {rv['conf']}%"
+                                if rv.get("png"):
+                                    ca.image(rv["png"], caption=f"⚠ Hàng {rv['r'] + 1}, cột {rv['c'] + 1} – {why}")
+                                else:
+                                    ca.caption(f"⚠ Hàng {rv['r'] + 1}, cột {rv['c'] + 1} – {why}")
                                 cur = it["cells"][rv["r"]][rv["c"]]
                                 new = cb.text_input("ô", cur, key=f"rc{r['page']}_{k}_{rv['r']}_{rv['c']}",
                                                     label_visibility="collapsed")
@@ -186,6 +201,11 @@ def pdf_side():
                     st.info("Trang này không có chỗ nào chưa chắc chắn.")
 
         st.divider()
+        if tpls and st.button("💾 Ghi nhớ bản đã sửa cho các tháng sau"):
+            items = tu.learn_items(results)
+            n, msg = tu.save_learned(items, secret("SUPABASE_URL"), secret("SUPABASE_KEY"))
+            st.success(f"Đã ghi nhớ {n} mục (danh sách phương tiện, giờ hoạt động, chỗ đã sửa): {msg}. "
+                       "Lần chuyển sau, máy tự áp dụng.")
         base = up.name.rsplit(".", 1)[0]
         cx, cw = st.columns(2)
         with cx:

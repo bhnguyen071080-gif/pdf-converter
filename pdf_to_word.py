@@ -159,7 +159,7 @@ def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pi
 _NUMLIKE = re.compile(r"^[\d.,\-/\s]+$")
 
 
-def _add_table(doc, it: dict, size: float = SIZE):
+def _add_table(doc, it: dict, size: float = SIZE, page_h: int = 0):
     cells = it["cells"]
     nr, nc = len(cells), len(cells[0])
     tbl = doc.add_table(rows=nr, cols=nc)
@@ -182,6 +182,19 @@ def _add_table(doc, it: dict, size: float = SIZE):
             tbl.cell(r, c).width = Inches(widths[c])
     spans = it.get("spans") or [(r, c, 1, 1) for r in range(nr) for c in range(nc)]
     hdr = it.get("header_rows", 1)
+    fsize = max(9.0, size - 3.0)
+    ye = it.get("y_edges") or []
+    if len(ye) == nr + 1:  # bảng scan: chiều cao hàng và cỡ chữ theo bản gốc, để bảng 26 cột vẫn vừa một trang
+        hs = [(ye[i + 1] - ye[i]) / DPI * 72 for i in range(nr)]
+        if page_h:  # chữ phía trên bảng trong Word cao hơn bản gốc chút: co hàng để bảng không tràn sang trang sau
+            avail = (page_h - 0.4 * DPI - ye[0]) / DPI * 72 * 0.90
+            if sum(hs) > avail > 0:
+                hs = [h * avail / sum(hs) for h in hs]
+        body = sorted(hs[hdr:]) or hs
+        fsize = max(5.5, min(fsize, body[len(body) // 2] * 0.6))
+        for r in range(nr):
+            trPr = tbl.rows[r]._tr.get_or_add_trPr()
+            trPr.append(parse_xml(f'<w:trHeight {nsdecls("w")} w:val="{int(hs[r] * 20)}" w:hRule="exact"/>'))
     for r, c, rs, cs in spans:
         cell = tbl.cell(r, c)
         if rs > 1 or cs > 1:
@@ -193,8 +206,8 @@ def _add_table(doc, it: dict, size: float = SIZE):
             p = cell.paragraphs[0] if k == 0 else cell.add_paragraph()
             p.paragraph_format.space_after = Pt(0)
             run = p.add_run(part)
-            _set_font(run, size=max(9.0, size - 3.0), bold=(r < hdr))
-            p.paragraph_format.line_spacing = Pt(max(9.0, size - 3.0) + 1.5)  # dòng ô gọn, hàng bảng không phình
+            _set_font(run, size=fsize, bold=(r < hdr))
+            p.paragraph_format.line_spacing = Pt(fsize + 1.5)  # dòng ô gọn, hàng bảng không phình
             short_num = bool(part.strip()) and bool(_NUMLIKE.match(part.strip())) and len(part.strip()) <= 12
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER if (r < hdr or short_num) else WD_ALIGN_PARAGRAPH.LEFT
         cell.vertical_alignment = 1  # giữa
@@ -227,9 +240,25 @@ def _add_floating_picture(paragraph, png: bytes, x_px: int, y_off_px: int, w_px:
 
 def build_docx(results: list[dict], keep_marks: bool = True) -> bytes:
     """results: kết quả convert_pdf. Mỗi trang nguồn bắt đầu một trang Word mới."""
+    global PAGE_W, TEXT_W
+    # khổ giấy theo bản gốc: đa số trang ngang (rộng > cao) thì dùng A4 ngang
+    land = sum(1 for r in results if r.get("height") and r["width"] > r["height"]) * 2 > len(results)
+    old_w = PAGE_W
+    PAGE_W = 11.69 if land else 8.27
+    TEXT_W = PAGE_W - MARGIN_L - MARGIN_R
+    try:
+        return _build_docx(results, keep_marks, land)
+    finally:
+        PAGE_W, TEXT_W = old_w, old_w - MARGIN_L - MARGIN_R
+
+
+def _build_docx(results: list[dict], keep_marks: bool, land: bool) -> bytes:
     doc = Document()
     sec = doc.sections[0]
-    sec.page_width, sec.page_height = Inches(PAGE_W), Inches(11.69)
+    sec.page_width, sec.page_height = (Inches(PAGE_W), Inches(8.27 if land else 11.69))
+    if land:
+        from docx.enum.section import WD_ORIENT
+        sec.orientation = WD_ORIENT.LANDSCAPE
     sec.left_margin, sec.right_margin = Inches(MARGIN_L), Inches(MARGIN_R)
     sec.top_margin = sec.bottom_margin = Inches(0.35)
     st = doc.styles["Normal"]
@@ -247,11 +276,11 @@ def build_docx(results: list[dict], keep_marks: bool = True) -> bytes:
             if it["type"] == "image":
                 continue
             if it["type"] == "table":
-                tbl = _add_table(doc, it, size)
+                tbl = _add_table(doc, it, size, res.get("height", 0) if land else 0)
                 last_y = it["y"]
                 sp = doc.add_paragraph()  # đoạn trống nhỏ sau bảng
-                sp.paragraph_format.line_spacing = Pt(4)
-                _set_font(sp.add_run(""), size=3)
+                sp.paragraph_format.line_spacing = Pt(1)  # đoạn đệm 1pt: không đẩy sang trang trống
+                _set_font(sp.add_run(""), size=1)
                 anchors.append((it["y"], sp))
                 prev_bottom = it["y"] + (it["h"] if it.get("h") else sum(len(r[0].split("\n")) for r in it["cells"]) * 55)
                 continue

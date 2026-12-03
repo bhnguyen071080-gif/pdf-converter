@@ -30,6 +30,7 @@ from openpyxl.worksheet.properties import PageSetupProperties
 import checkbox_utils as cb
 import mark_utils as mk
 import ocr_utils as ou
+import template_utils as tu
 
 # ---------------------------------------------------------------- nhận diện bảng
 def _cluster(vals: list[int], gap: int = 10) -> list[int]:
@@ -126,13 +127,13 @@ def build_grid(region, hmask, vmask):
     return {"ys": [y + v for v in ys], "xs": [x + v for v in xs], "spans": spans}
 
 
-def _cell_crop(gray, lines_mask, box):
+def _cell_crop(gray, lines_mask, box, thr: int = 140, min_ink: int = 30):
     x1, y1, x2, y2 = box
     pad = 5
     crop = gray[y1 + pad:y2 - pad, x1 + pad:x2 - pad].copy()
     lm = lines_mask[y1 + pad:y2 - pad, x1 + pad:x2 - pad]
     crop[lm > 0] = 255  # xóa đường kẻ để Tesseract không đọc thành "|"
-    if crop.size == 0 or (crop < 140).sum() < 30:
+    if crop.size == 0 or (crop < thr).sum() < min_ink:
         return None
     return cv2.copyMakeBorder(crop, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
 
@@ -190,16 +191,126 @@ def _fix_numeric_columns(cells, spans, crops, hdr):
                     cells[r][cc] = d
 
 
-def extract_table_scan(gray, region, hmask, vmask, pool) -> dict | None:
+_WL = {"stt": "0123456789.", "hours": "0123456789./", "count": "0123456789"}
+
+
+def _is_single_stroke(crop) -> bool:
+    """Ô chỉ có đúng một nét đứng (cao, hẹp) -> chữ số 1 in kiểu có chân."""
+    bw = (crop < 185).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(bw, connectivity=8)
+    comps = [st[i] for i in range(1, n) if st[i][4] >= 12]
+    if not comps or len(comps) > 3:
+        return False
+    big = max(comps, key=lambda a: a[3])
+    return big[3] >= 16 and big[3] >= 1.8 * big[2] and sum(1 for a in comps if a[3] >= 0.6 * big[3]) <= 2
+
+
+def _ocr_kind(lang: str, crop, kind: str):
+    """Đọc một ô theo KIỂU cột: cột số chỉ cho phép ký tự số (không thể ra chữ rác). Trả (chữ, tin cậy, nét mực)."""
+    ou.set_lang(lang)
+    if crop is None:
+        return "", 100.0, 0
+    ink = int((crop < 185).sum())
+    if kind == "name":
+        t, cf = _ocr_cell_conf(crop)
+        return t, cf, ink
+    extra = f"-c tessedit_char_whitelist={_WL[kind]}"
+    t, cf = ou.ocr_text_conf(crop, psm=7, extra=extra)
+    if not t.strip():
+        t, cf = ou.ocr_text_conf(crop, psm=10, extra=extra)
+    t = t.replace("\n", " ").strip()
+    if not t and kind == "count" and _is_single_stroke(crop):  # nét đứng đơn lẻ = số 1 (Tesseract hay bỏ sót)
+        return "1", 72.0, ink
+    if not t and ink >= 45:  # có nét mực mà không ra số: giữ dấu '?' để hỏi lại thay vì lặng lẽ bỏ
+        t, cf = "?", 40.0
+    return t, (cf if t else 100.0), ink
+
+
+def _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, pool, lang, mem, review):
+    """Bảng trùng biểu mẫu đã biết (R34): dựng lại ô theo mẫu, đọc từng ô theo kiểu cột, sửa + kiểm tra theo mẫu."""
+    nr, nc = len(ys) - 1, len(xs) - 1
+    conf = {(r, c): cf for (r, c, rs, cs), (t, cf) in zip(spans, got)}
+    first_cs = {r: cs for (r, c, rs, cs) in spans if c == 0}
+    n_x = sum(bool(re.fullmatch(r"\d{1,2}\.\d{1,2}", tu.norm_stt(cells[r][0]))) for r in range(2, nr))
+    it = {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "y_edges": ys, "cells": cells, "spans": spans,
+          "header_rows": 2, "review": review, "conf": conf, "_png": {}}
+    if n_x >= 2:  # phần 1 (kế hoạch bảo dưỡng): dòng phương tiện không có ô gộp, mỗi ô đọc riêng theo kiểu cột
+        kinds_l, matches = tu.align_rows(tpl, cells, mem)  # gióng với trình tự dòng của mẫu: nhóm / phương tiện / Cộng / Tổng cộng
+        kinds = {r: kinds_l[r] for r in range(2, nr)}
+        by_row: dict[int, list] = {}
+        for sp in spans:
+            by_row.setdefault(sp[0], []).append(sp)
+        new_cells = [row[:] if r < 2 else ["" for _ in range(nc)] for r, row in enumerate(cells)]
+        new_spans, todo = [], []
+        for r in range(2, nr):
+            if kinds[r] == "item":
+                # tên đặt giữa cột 1–2 (nhóm khung cầu, trạm điện...: không có giờ/km) là ô gộp thật: giữ nguyên;
+                # ô gộp có dấu '/' là giờ/km dính vào tên do thiếu nét dọc -> tách lại
+                ent = matches.get(r, (None, 0))[0]
+                no_hours = bool(ent and ent.get("group") and str(ent["group"]).isdigit() and int(ent["group"]) >= 7)
+                keep_name = no_hours or any(c0 == 1 and cs == 2 and "/" not in cells[r][1] and cells[r][1].strip()
+                                            for _, c0, _, cs in by_row.get(r, []))
+                for c in range(nc):
+                    if keep_name and c == 2:
+                        continue
+                    if keep_name and c == 1:
+                        new_spans.append((r, 1, 1, 2))
+                        todo.append((r, 1, (xs[1], ys[r], xs[3], ys[r + 1]), "name"))
+                        continue
+                    new_spans.append((r, c, 1, 1))
+                    todo.append((r, c, (xs[c], ys[r], xs[c + 1], ys[r + 1]), tu.col_kind(c)))
+                continue
+            covered = set()
+            for r0, c0, rs, cs in by_row.get(r, []):
+                new_spans.append((r, c0, 1, cs))
+                covered.update(range(c0, c0 + cs))
+                new_cells[r][c0] = cells[r][c0]
+                if kinds[r] in ("total", "grand") and c0 >= 3:
+                    todo.append((r, c0, (xs[c0], ys[r], xs[c0 + cs], ys[r + 1]), "count"))
+            new_spans += [(r, c, 1, 1) for c in range(nc) if c not in covered]
+        # nét mờ (số 1 in nhạt) có mực xám 150-185 nên dùng ngưỡng rộng hơn cho ô số
+        cr_list = [_cell_crop(gray, lines_mask, b, 185, 25) if kd != "name" else _cell_crop(gray, lines_mask, b)
+                   for _, _, b, kd in todo]
+        outs = list(pool.map(lambda a: _ocr_kind(lang, a[0], a[1][3]), zip(cr_list, todo)))
+        for (r, c, b, kd), cr, (t, cf, ink) in zip(todo, cr_list, outs):
+            new_cells[r][c] = t
+            conf[(r, c)] = cf
+            if cr is not None and t.strip():
+                it["_png"][(r, c)] = _png(cr)
+        it["cells"], it["spans"], it["review"] = new_cells, new_spans, []  # ô cũ đã đọc lại: bỏ cảnh báo cũ
+    else:  # phần 2 (bảng vật tư/phụ tùng): giữ nguyên ô gộp thật, chỉ lấy tiêu đề từ mẫu
+        for (r, c, rs, cs), cr in zip(spans, [crops.get((s[0], s[1])) for s in spans]):
+            if cr is not None and r >= 2 and cells[r][c].strip():
+                it["_png"][(r, c)] = _png(cr)
+    tu.refine(tpl, it, mem)
+    return it
+
+
+def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool = True) -> dict | None:
     g = build_grid(region, hmask, vmask)
     if not g:
         return None
     ys, xs, spans = g["ys"], g["xs"], g["spans"]
     lines_mask = cv2.dilate(cv2.bitwise_or(hmask, vmask), np.ones((5, 5), np.uint8))
+    tpl = tu.match_grid(xs) if (use_tpl and len(ys) >= 3) else None  # biểu mẫu đã biết: tiêu đề lấy từ mẫu, khỏi OCR
     boxes = [(xs[c], ys[r], xs[c + cs], ys[r + rs]) for r, c, rs, cs in spans]
-    crops_l = [_cell_crop(gray, lines_mask, b) for b in boxes]
+    crops_l = [None if (tpl and r < 2) else _cell_crop(gray, lines_mask, b) for (r, c, rs, cs), b in zip(spans, boxes)]
     lang = ou.cur_lang()
-    got = list(pool.map(lambda c: _in_lang(lang, _ocr_cell_conf, c), crops_l))
+    if tpl:  # giai đoạn 1: chỉ cột Stt để biết đây là phần 1 (kế hoạch BD) hay phần 2 (vật tư); phần 1 không cần đọc sớm các ô số
+        got = [("", 100.0)] * len(spans)
+        idx0 = [i for i, (r, c, rs, cs) in enumerate(spans) if c == 0 and r >= 2]
+        for i, v in zip(idx0, pool.map(lambda i: _in_lang(lang, _ocr_cell_conf, crops_l[i]), idx0)):
+            got[i] = v
+        n_x = sum(bool(re.fullmatch(r"\d{1,2}\.\d{1,2}", tu.norm_stt(got[i][0]))) for i in idx0)
+        rest = [i for i, (r, c, rs, cs) in enumerate(spans) if i not in set(idx0) and crops_l[i] is not None
+                and (n_x < 2 or (c in (1, 2) and r >= 2))]
+        for i, v in zip(rest, pool.map(lambda i: _in_lang(lang, _ocr_cell_conf, crops_l[i]), rest)):
+            got[i] = v
+        for i in range(len(spans)):
+            if i not in set(idx0) and i not in set(rest):
+                crops_l[i] = None  # ô này sẽ đọc lại theo kiểu cột
+    else:
+        got = list(pool.map(lambda c: _in_lang(lang, _ocr_cell_conf, c), crops_l))
     texts = [t for t, _ in got]
     nr, nc = len(ys) - 1, len(xs) - 1
     cells = [["" for _ in range(nc)] for _ in range(nr)]
@@ -211,14 +322,17 @@ def extract_table_scan(gray, region, hmask, vmask, pool) -> dict | None:
     header_rows = 1
     if any(cs > 1 and r == 0 for r, c, rs, cs in spans) or any(rs > 1 and r == 0 for r, c, rs, cs in spans):
         header_rows = max([r + rs for r, c, rs, cs in spans if r == 0] + [1])
-    _fix_numeric_columns(cells, spans, crops, header_rows)
+    if not tpl:
+        _fix_numeric_columns(cells, spans, crops, header_rows)
     # ô chưa chắc chắn (độ tin cậy thấp): giữ ảnh ô để hỏi lại người dùng ở bước xem trước
     review = []
     for (r, c, rs, cs), (t, cf), cr in zip(spans, got, crops_l):
         if t.strip() and cf < REVIEW_CONF and cr is not None and cells[r][c] == t:
             review.append({"r": r, "c": c, "conf": round(cf), "text": t, "png": _png(cr)})
-    return {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "cells": cells,
-            "spans": spans, "header_rows": header_rows, "review": review}
+    if tpl:
+        return _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, pool, ou.cur_lang(), mem, review)
+    return {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "y_edges": ys, "cells": cells,
+            "spans": tu.clean_spans(spans, nr, nc), "header_rows": header_rows, "review": review}
 
 
 # ---------------------------------------------------------------- xử lý trang scan
@@ -264,20 +378,23 @@ def underline_spans(inv: np.ndarray, ln: dict) -> list[tuple[int, int]]:
     return spans
 
 
-def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = False) -> dict:
+def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = False, mem=None, use_tpl: bool = True) -> dict:
     """img: ảnh trang đã dựng sẵn (dùng khi xử lý song song; dựng ảnh phải làm ở luồng chính vì PyMuPDF không an toàn đa luồng)."""
     if img is None:
         img = ou.render_page(page, dpi)
     img, binary, angle = ou.preprocess(img)
     gray = ou.gray_of(img)
     hmask, vmask = _line_masks(binary)  # cấu trúc bảng dò trên ảnh nhị phân
-    regions = find_table_regions(binary, hmask, vmask)
+    regions = _merge_overlapping(find_table_regions(binary, hmask, vmask))
     real_regions = list(regions)
     items = []
     text_img = gray.copy()
     for reg in regions:
-        t = extract_table_scan(gray, reg, hmask, vmask, pool)
+        t = extract_table_scan(gray, reg, hmask, vmask, pool, mem, use_tpl)
         x, y, w, h = reg
+        if t and len(t["cells"]) <= 3 and len(t["cells"][0]) >= 30 and _mostly_empty(t):  # vạch kẻ đầu trang, không phải bảng
+            real_regions.remove(reg)
+            continue
         if figures and t and _mostly_empty(t):  # khung bản vẽ bị nhận nhầm là bảng -> xử lý như hình
             real_regions.remove(reg)
             continue
@@ -339,7 +456,7 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         items = [i for i in items if not (i["type"] == "text" and any(
             fu.inside((i["x"], i["y"], i.get("w", 0) or 1, i.get("h", 40)), f) for f in figs))] + figs
     items.sort(key=lambda i: (i["y"], i["x"]))
-    return {"method": "ocr", "angle": round(angle, 2), "items": items, "width": binary.shape[1]}
+    return {"method": "ocr", "angle": round(angle, 2), "items": items, "width": binary.shape[1], "height": binary.shape[0]}
 
 
 def _insert_boxes(lines: list[dict], boxes: list[dict]) -> None:
@@ -363,6 +480,28 @@ def _insert_boxes(lines: list[dict], boxes: list[dict]) -> None:
         if b["amb"]:
             ln["box_amb"] = True
     lines.sort(key=lambda r: (r["y"], r["x"]))
+
+
+def _merge_overlapping(regs: list) -> list:
+    """Hai khung bảng chồng nhau theo cả hai chiều (một bảng bị tách đôi do nét đứt) -> gộp thành một khung."""
+    regs = list(regs)
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(regs)):
+            for j in range(i + 1, len(regs)):
+                (x1, y1, w1, h1), (x2, y2, w2, h2) = regs[i], regs[j]
+                ox = min(x1 + w1, x2 + w2) - max(x1, x2)
+                oy = min(y1 + h1, y2 + h2) - max(y1, y2)
+                if ox > 0.3 * min(w1, w2) and oy > 0.7 * min(h1, h2):
+                    x, y = min(x1, x2), min(y1, y2)
+                    regs[i] = (x, y, max(x1 + w1, x2 + w2) - x, max(y1 + h1, y2 + h2) - y)
+                    del regs[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return sorted(regs, key=lambda r: r[1])
 
 
 def _mostly_empty(t: dict) -> bool:
@@ -455,7 +594,7 @@ def process_text_page(page_idx: int, pdf_bytes: bytes, scale: float = 300 / 72, 
         items = [i for i in items if not (i["type"] == "text" and any(
             fu.inside((i["x"], i["y"], 1, 40), f, 0.5) for f in figs))] + figs
     items.sort(key=lambda i: (i["y"], i["x"]))
-    return {"method": "text", "angle": 0.0, "items": items, "width": int(595 * scale)}
+    return {"method": "text", "angle": 0.0, "items": items, "width": int(pg.width * scale), "height": int(pg.height * scale)}
 
 
 # ---------------------------------------------------------------- điều phối
@@ -471,7 +610,7 @@ def _in_lang(lang: str, fn, *a):
 
 
 def convert_pdf(pdf_bytes: bytes, pages: list[int] | None = None, progress=None, force_ocr: bool = False,
-                lang: str | None = None, figures: bool = False):
+                lang: str | None = None, figures: bool = False, memory: dict | None = None, use_tpl: bool = True):
     """Trả (kind, [PageResult]). pages: chỉ số trang từ 0; None = tất cả.
     Các trang xử lý song song (kết quả vẫn đúng thứ tự trang); thuật toán từng trang không đổi."""
     if lang:
@@ -489,7 +628,7 @@ def convert_pdf(pdf_bytes: bytes, pages: list[int] | None = None, progress=None,
             if use_text[i]:
                 futs[i] = page_pool.submit(_in_lang, ocr_lang, process_text_page, i, pdf_bytes, 300 / 72, figures)
             else:  # dựng ảnh ở luồng chính, phần nặng (khử nghiêng, OCR) chạy song song
-                futs[i] = page_pool.submit(_in_lang, ocr_lang, process_scan_page, None, cell_pool, 300, ou.render_page(doc[i], 300), figures)
+                futs[i] = page_pool.submit(_in_lang, ocr_lang, process_scan_page, None, cell_pool, 300, ou.render_page(doc[i], 300), figures, memory, use_tpl)
             while len([f for f in futs.values() if not f.done()]) >= _page_workers() + 1:
                 time.sleep(0.05)  # giới hạn số ảnh lớn nằm chờ trong bộ nhớ
         for i in pages:
@@ -499,7 +638,12 @@ def convert_pdf(pdf_bytes: bytes, pages: list[int] | None = None, progress=None,
             done += 1
             if progress:
                 progress(done / len(pages), f"Xong trang {i + 1} ({'lớp chữ' if use_text[i] else 'OCR'}) – {done}/{len(pages)}")
-    return kind, [results[i] for i in pages]
+    out = [results[i] for i in pages]
+    if use_tpl:  # áp biểu mẫu cho bảng chưa xử lý (PDF có lớp chữ) + kiểm tra chéo Cộng = tổng các dòng
+        tu.postprocess(out, memory)
+    else:
+        tu.drop_scratch(out)
+    return kind, out
 
 
 # ---------------------------------------------------------------- kiểu dữ liệu: số, ngày

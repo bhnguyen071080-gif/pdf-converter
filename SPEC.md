@@ -76,6 +76,17 @@ Xung đột với phần đã làm: không (chỉ thêm bước dò ô vuông; d
 7. Bài kiểm giả lập chưa đủ: mỗi lần sửa thuật toán nhận dạng phải chạy lại trên file thật của người dùng (sửa điều kiện góc ô làm mất 4/9 ô trên phiếu thật dù bài giả lập vẫn đạt; đã thêm ca thử ô lớn nét mảnh 300 DPI).
 8. Đo tỉ lệ "mực" phải đo trên ảnh xám, không đo trên ảnh nhị phân: nhị phân (ngưỡng thích nghi) làm rỗng ô tô đặc.
 
+## Bổ sung 3/12/2026 – Biểu mẫu cố định: nhận mẫu, suy luận, học và ghi nhớ (R34–R38)
+Nguồn: bản "Kế hoạch sửa chữa, bảo dưỡng T10" (9 trang scan, biểu mẫu giống nhau mọi tháng) chuyển sai nhiều: tiêu đề cột vỡ, tên phương tiện/giờ-km đọc sai ("RTG2I", "313", "35.3:0/324"), ô số ra chữ rác, dấu "1" bị mất, hàng/ô gộp nhầm. Máy không biết đây là mẫu quen, không kiểm tra hợp lý, không nhớ chỗ người dùng đã sửa.
+Xung đột với phần đã làm: không; chỉ áp cho bảng khớp mẫu (có ô tích tắt "Dùng biểu mẫu đã biết"); bảng khác giữ nguyên cách cũ.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R34 | Tự nhận biết biểu mẫu đã biết (theo vị trí 26 cột, hoặc chữ tiêu đề ở PDF có lớp chữ): tiêu đề và ô gộp lấy từ mẫu, không đọc lại; hiện thông báo mẫu đã nhận và số ô tự sửa | Đạt (3/12) |
+| R35 | Đọc theo KIỂU cột: Stt/giờ-km/số chỉ cho phép ký tự số; nét đứng đơn lẻ = số 1; ô có mực mà không ra số thì hỏi lại, không lặng lẽ bỏ; dòng phương tiện không có ô gộp bừa | Đạt (3/12) |
+| R36 | Đối chiếu tên + Stt phương tiện với danh sách mẫu theo thứ tự dòng (mẫu gốc T10 + phương tiện người dùng đã ghi nhớ); giờ/km chuẩn "xx.xxx / n"; không khớp thì hỏi lại, không tự đoán | Đạt (3/12) |
+| R37 | Suy luận kiểm tra chéo: dòng Cộng = tổng các dòng của nhóm (xuyên trang), Tổng cộng = tổng các Cộng, giờ hoạt động không nhỏ hơn tháng trước, mỗi dòng chỉ một cấp BD; lệch thì hỏi lại kèm ảnh ô gốc và lý do | Đạt (3/12) |
+| R38 | Ghi nhớ: nút "💾 Ghi nhớ bản đã sửa" lưu danh sách phương tiện, giờ hoạt động và chỗ sửa Stt/tên/giờ-km (file trên máy + bảng Supabase `pdf_tool_memory`); lần sau tự áp dụng. Số đếm không học (đổi theo tháng) | Đạt (3/12) |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

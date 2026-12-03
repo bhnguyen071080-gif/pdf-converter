@@ -517,8 +517,126 @@ def test_checkbox_faint_mark_asks_review():
     assert flagged and any("☒" in t for _, t in flagged[0]["segments"])
 
 
+# ---------------------------------------------------------------- biểu mẫu + suy luận + ghi nhớ (R34–R38)
+def _tpl_table(rows, tpl):
+    """Bảng 26 cột giả lập: 2 dòng tiêu đề rỗng + các dòng (stt, tên, giờ, {cột: giá trị})."""
+    nc = tpl["ncols"]
+    cells = [[""] * nc for _ in range(2)]
+    for kind, stt, name, hrs, vals in rows:
+        r = [""] * nc
+        r[0], r[1], r[2] = stt, name, hrs
+        for c, v in vals.items():
+            r[c] = v
+        cells.append(r)
+    return {"type": "table", "cells": cells, "spans": [], "header_rows": 2, "review": [], "conf": {}}
+
+
+def test_template_repairs_names_hours_counts(tmp_path, monkeypatch):
+    import template_utils as tu
+    monkeypatch.setenv("PDF_TOOL_MEMORY_DIR", str(tmp_path))
+    t = tu.load_templates()[0]
+    assert tu.norm_hours("17054/117") == ("17.054 / 117", True)
+    assert tu.norm_hours("24.790 / +36")[0] == "24.790 / 36"
+    assert not tu.norm_hours("35.3:0/324")[1]  # thiếu chữ số: phải hỏi lại, không đoán
+    it = _tpl_table([("", "313", "RTG2I", "14.290 /88", {4: "l", 14: "I0", 25: "3"}),
+                     ("", "3.14", "KTG 22", "14750/69", {4: "]"}),
+                     ("", "3.15", ". RTG23", "15.520/65", {4: "1"})], t)
+    tu.refine(t, it)
+    got = [(r[0], r[1], r[2], r[4], r[14]) for r in it["cells"][2:]]
+    assert got == [("3.13", "RTG 21", "14.290 / 88", "1", "10"), ("3.14", "RTG 22", "14.750 / 69", "1", ""),
+                   ("3.15", "RTG 23", "15.520 / 65", "1", "")]
+    assert it["cells"][0][1] == "Phương tiện thiết bị, công cụ xếp dỡ" and it["cells"][1][5] == "Cấp II"
+    assert it["tpl"]["part"] == 1 and it["tpl"]["fixed"] > 0
+
+
+def test_template_crosscheck_total_and_flags():
+    import template_utils as tu
+    t = tu.load_templates()[0]
+    rows = [("", "1.1", "Tukan 05", "31.047 / 192", {4: "1", 14: "15", 25: "3"}),
+            ("", "1.2", "Tukan 06", "32.048 / 178", {4: "1", 14: "15", 25: "3"}),
+            ("", "", "Cộng", "", {3: "2", 14: "30", 25: "12"})]  # sai: giẻ lau phải là 6
+    it = _tpl_table(rows, t)
+    it["cells"].insert(2, ["1", "Cần trục chân đế"] + [""] * 24)
+    tu.refine(t, it)
+    it["tpl"]["part"] = 1
+    n = tu.crosscheck([{"items": [it]}])
+    assert n == 1
+    assert any(v["c"] == 25 and "cộng" in v["why"].lower() for v in it["review"])
+    # hai cột 3 và 4 được tính chung: tổng ô 3 = 2 khớp tổng cột 3+4 = 2, không bị báo
+    assert not any(v["c"] == 3 for v in it["review"])
+    # ô tổng chỉ lệch 1 chữ số: KHÔNG tự sửa (thử trên T10: tự sửa sai nhiều hơn đúng), chỉ gợi ý số cộng được
+    rows2 = [("", "1.1", "Tukan 05", "31.047 / 192", {4: "1", 11: "20"}), ("", "1.2", "Tukan 06", "32.048 / 178", {4: "1", 11: "29"}),
+             ("", "", "Cộng", "", {3: "2", 11: "42"})]
+    it2 = _tpl_table(rows2, t)
+    it2["cells"].insert(2, ["1", "Cần trục chân đế"] + [""] * 24)
+    tu.refine(t, it2)
+    assert tu.crosscheck([{"items": [it2]}]) == 1
+    assert it2["cells"][-1][11] == "42" and any("cộng các dòng ra 49" in v["why"] for v in it2["review"])
+
+
+def test_template_hours_not_below_last_month_and_memory(tmp_path, monkeypatch):
+    import template_utils as tu
+    monkeypatch.setenv("PDF_TOOL_MEMORY_DIR", str(tmp_path))
+    t = tu.load_templates()[0]
+    tu.save_learned([{"template_id": t["id"], "kind": "hours", "wrong": "RTG 33", "right": "2.046 / 35"},
+                     {"template_id": t["id"], "kind": "row", "wrong": "RTG 99", "right": "3.27|3"}])
+    mem = tu.load_memory()
+    it = _tpl_table([("", "3.25", "RTG 33", "2.000 / 35", {4: "1"}),
+                     ("", "3.26", "RTG 34", "22.209 / 194", {4: "1"}),
+                     ("", "3.27", "RTG 99", "100 / 5", {4: "1"})], t)
+    tu.refine(t, it, mem)
+    assert any(v["r"] == 2 and v["c"] == 2 and "tháng trước" in v["why"] for v in it["review"])
+    assert it["cells"][4][1] == "RTG 99"  # phương tiện mới người dùng đã ghi nhớ: nhận ra
+    assert not any(v["r"] == 4 and v["c"] == 1 for v in it["review"])
+
+
+def test_template_learn_from_user_correction(tmp_path, monkeypatch):
+    import template_utils as tu
+    monkeypatch.setenv("PDF_TOOL_MEMORY_DIR", str(tmp_path))
+    t = tu.load_templates()[0]
+    rows = [("", "3.11", "RTG 19", "21.399 / 169", {4: "1"}), ("", "3.12", "RTG 20", "20.041 / 171", {5: "1"}),
+            ("", "313", "RTG2I", "14.290 / 88", {4: "1"})]
+    it = _tpl_table(rows, t)
+    tu.refine(t, it)
+    assert (it["cells"][4][0], it["cells"][4][1]) == ("3.13", "RTG 21")  # đã sửa theo danh sách mẫu
+    it["cells"][3][2] = "20.047 / 171"  # người dùng sửa giờ/km
+    items = tu.learn_items([{"items": [it]}])
+    assert any(i["kind"] == "row" and i["wrong"] == "RTG 19" for i in items)
+    assert any(i["kind"] == "hours" and i["wrong"] == "RTG 20" and i["right"] == "20.047 / 171" for i in items)
+    assert not any(i["kind"] == "count" for i in items)  # số đếm đổi theo tháng, không học
+    tu.save_learned(items)
+    it2 = _tpl_table([("", "3.11", "RTG 19", "21.000 / 169", {4: "1"}), ("", "3.12", "RTG 20", "20.000 / 171", {5: "1"})], t)
+    tu.refine(t, it2, tu.load_memory())
+    assert any(v["r"] == 3 and v["c"] == 2 and "tháng trước" in v["why"] for v in it2["review"])  # 20.000 < 20.047
+
+
+def test_template_grid_match_and_overlap_merge():
+    import template_utils as tu
+    t = tu.load_templates()[0]
+    xs = [int(3128 * f) + 200 for f in t["col_frac"]]
+    assert tu.match_grid(xs)["id"] == t["id"]
+    assert tu.match_grid([0, 100, 200, 300]) is None
+    assert tu.clean_spans([(9, 0, 1, 2), (9, 1, 1, 3), (0, 0, 1, 1)], 12, 5) == [(0, 0, 1, 1), (9, 0, 1, 2)]  # ô gộp không chồng nhau
+    assert pe._merge_overlapping([(207, 306, 2440, 273), (1100, 304, 2245, 272), (200, 900, 500, 300)]) == \
+        [(207, 304, 3138, 275), (200, 900, 500, 300)]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
             fn()
             print("Đạt:", name)
+
+
+def test_word_landscape_for_wide_scan():
+    """Trang scan nằm ngang -> Word cũng nằm ngang, bảng có chiều cao hàng theo bản gốc."""
+    import io, docx
+    import pdf_to_word as pw
+    cells = [["Stt", "Tên"], ["1", "RTG 05"]]
+    it = {"type": "table", "y": 100, "x": 100, "h": 100, "x_edges": [100, 300, 900], "y_edges": [100, 150, 200],
+          "cells": cells, "spans": [(r, c, 1, 1) for r in range(2) for c in range(2)], "header_rows": 1, "review": []}
+    res = [{"page": 1, "method": "ocr", "angle": 0, "width": 3508, "height": 2480, "items": [it]}]
+    d = docx.Document(io.BytesIO(pw.build_docx(res)))
+    s = d.sections[0]
+    assert s.page_width > s.page_height
+    assert d.tables[0].cell(1, 1).text == "RTG 05"
