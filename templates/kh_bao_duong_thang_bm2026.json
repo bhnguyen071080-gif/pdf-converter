@@ -1,0 +1,48 @@
+{
+ "base": "kh_bao_duong_thang",
+ "variant": "bm_2026",
+ "name": "Kế hoạch sửa chữa, bảo dưỡng tháng (BM 01.01 bản 11/2026)",
+ "col_frac": [
+  0.0,
+  0.0162,
+  0.0597,
+  0.1032,
+  0.1412,
+  0.1849,
+  0.2064,
+  0.2446,
+  0.2823,
+  0.3206,
+  0.3533,
+  0.3965,
+  0.4293,
+  0.4672,
+  0.5052,
+  0.5435,
+  0.5814,
+  0.6197,
+  0.6629,
+  0.7064,
+  0.7501,
+  0.7936,
+  0.8371,
+  0.8751,
+  0.9238,
+  0.9675,
+  1.0
+ ],
+ "header_over": {
+  "0": {
+   "1": "PTTB, CCXD",
+   "2": "Giờ hoạt động, Giờ máy"
+  },
+  "1": {
+   "13": "Mỡ EPL0 (Kg)",
+   "14": "Mỡ EPL2 (kg)",
+   "15": "Mỡ EPL3 (Kg)",
+   "21": "Lọc dầu hộp số (chiếc)",
+   "22": "Lọc gió (chiếc, bộ)"
+  }
+ },
+ "note": "Bản biểu mẫu mới: mỡ V220 0 ≡ EPL0, V220 3 ≡ EPL3 (cùng loại, khác hãng phân phối); danh sách phương tiện và bộ nhớ dùng chung với mẫu gốc."
+}

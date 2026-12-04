@@ -640,3 +640,17 @@ def test_word_landscape_for_wide_scan():
     s = d.sections[0]
     assert s.page_width > s.page_height
     assert d.tables[0].cell(1, 1).text == "RTG 05"
+
+
+def test_template_variants_v220_epl_equivalent():
+    """Bản biểu mẫu BM 01.01 (11/2026: EPL0/EPL3, Giờ máy) và bản T10 (V220 0/V220 3) là cùng một mẫu, nhận đúng từng bản."""
+    import template_utils as tu
+    old, new = tu.load_templates()[:2]
+    assert old["id"] == new["id"] and new.get("variant") == "bm_2026"          # dùng chung danh sách phương tiện + ghi nhớ
+    assert new["header"][1][13] == "Mỡ EPL0 (Kg)" and old["header"][1][13] == "Mỡ V220 0 (Kg)"
+    assert len(new["rows"]) == len(old["rows"]) == 139
+    hd = lambda t: [list(t["header"][0]), list(t["header"][1])]
+    assert tu.match_cells(hd(new)) is new and tu.match_cells(hd(old)) is old   # PDF có lớp chữ
+    grid = lambda t: [int(x * 10000) for x in t["col_frac"]]
+    assert tu.match_grid(grid(new)) is new and tu.match_grid(grid(old)) is old  # PDF scan (lưới cột)
+    assert tu.match_cells([["a"] * 26]) is None

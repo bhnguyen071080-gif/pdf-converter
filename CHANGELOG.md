@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-04 (chiều) – Nhận mẫu tương đương khác hãng phân phối (R39)
+**Nguồn:** dự thảo biểu mẫu BM 01.01 mới (11/2026) đổi tên cột: Mỡ V220 0/V220 3 → EPL0/EPL3 (cùng loại mỡ, khác hãng phân phối), "Số km" → "Giờ máy", "PTTB, CCXD"; bề rộng cột lệch tới 7,5% so với bản T10 nên mẫu T10 không nhận ra.
+**Thêm:** `templates/kh_bao_duong_thang_bm2026.json` (biến thể: `base` + `header_over` + `col_frac` riêng); `template_utils.load_templates` gộp biến thể từ mẫu gốc, dùng chung id → chung danh sách 139 phương tiện và bộ nhớ ghi nhớ. `match_cells` chọn biến thể có nhiều ô tiêu đề trùng nhất.
+**Lỗi cũ tìm ra và sửa:** `match_cells` (nhận mẫu theo chữ tiêu đề cho PDF có lớp chữ) so từ khóa đã đổi O→0, I→1 với chữ chưa đổi nên hầu như không bao giờ khớp → PDF có lớp chữ chưa từng được nhận mẫu. Đã so bằng chuỗi bỏ dấu/viết hoa (`_plain`).
+**Đo:** biểu mẫu mới dựng từ file docx người dùng gửi, thử cả PDF có lớp chữ và PDF scan 300 DPI: nhận đúng biến thể, tiêu đề ra EPL0/EPL3/Giờ máy/"PTTB, CCXD". T10 trang 3 giống 100% bản trước. Hồi quy 30/30 (thêm 1 bài).
+**Hạn chế:** chưa thử trên bản in/quét thật của biểu mẫu mới (lưới cột lấy từ bản dựng docx; lệch > 0,6% bề rộng bảng thì không nhận, rơi về cách đọc chung như trước); mới nhận bảng "II. Kế hoạch bảo dưỡng", các biểu mẫu khác trong bộ BM (kế hoạch tuần/ngày, biên bản…) chưa có mẫu.
+
 ## 2026-12-04 – Sửa lỗi tạo file Word quá chậm (bảng nhiều cột)
 **Nguyên nhân:** thử bản online với T10: chuyển + xem trước 47 giây, nhận đúng biểu mẫu (234 ô tự sửa, 22 chỗ ⚠), tạo Excel được, nhưng "Tạo file Word" chạy hơn 3 phút không ra nút tải. Đo cục bộ: `build_docx` 66 giây, vì `tbl.cell(r, c)` của python-docx tính lại cả lưới mỗi lần gọi (26 cột × ~40 hàng × nhiều lần).
 **Sửa:** `pdf_to_word._add_table` lấy lưới ô một lần (`_live`, tra lại chỉ khi ô đã bị gộp). Còn 2 giây; nội dung 10/10 bảng giống hệt bản cũ. Hồi quy 29/29.

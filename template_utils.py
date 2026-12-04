@@ -61,12 +61,27 @@ _TPL_CACHE: list[dict] | None = None
 def load_templates() -> list[dict]:
     global _TPL_CACHE
     if _TPL_CACHE is None:
-        out = []
+        raw = []
         for p in sorted(TEMPLATE_DIR.glob("*.json")):
             try:
-                out.append(json.loads(p.read_text(encoding="utf-8")))
+                raw.append(json.loads(p.read_text(encoding="utf-8")))
             except Exception:  # noqa: BLE001 - mẫu hỏng không được làm sập ứng dụng
                 continue
+        out = [t for t in raw if not t.get("base")]
+        for v in (t for t in raw if t.get("base")):
+            # Biến thể = bản biểu mẫu tương đương (tên cột/hãng vật tư khác, bề rộng cột khác): dùng chung
+            # danh sách phương tiện và bộ nhớ (cùng id) với mẫu gốc, chỉ khác tiêu đề và lưới cột.
+            base = next((b for b in out if b["id"] == v["base"]), None)
+            if not base:
+                continue
+            t = json.loads(json.dumps(base))
+            for k in ("name", "col_frac", "variant", "note"):
+                if k in v:
+                    t[k] = v[k]
+            for r, cols in (v.get("header_over") or {}).items():
+                for c, txt in cols.items():
+                    t["header"][int(r)][int(c)] = txt
+            out.append(t)
         _TPL_CACHE = out
     return _TPL_CACHE
 
@@ -89,17 +104,27 @@ def match_grid(xs: list[int], n_rows: int = 0) -> dict | None:
     return None
 
 
+def _plain(s: str) -> str:
+    """Bỏ dấu, viết hoa, chỉ giữ chữ-số (không đổi O→0, I→1 như skel; dùng để so từ khóa tiêu đề)."""
+    s = unicodedata.normalize("NFD", (s or "").replace("đ", "d").replace("Đ", "D"))
+    return re.sub(r"[^A-Z0-9]", "", "".join(ch for ch in s if unicodedata.category(ch) != "Mn").upper())
+
+
 def match_cells(cells: list[list[str]]) -> dict | None:
     """Mẫu khớp theo chữ tiêu đề (dùng cho PDF có lớp chữ, không có tọa độ đường kẻ)."""
+    best, best_sc = None, -1
     for t in load_templates():
         if not cells or len(cells[0]) != t["ncols"]:
             continue
         head = " ".join(" ".join(r) for r in cells[:3])
         keys = ["PHUONGTIEN", "GIOHOATDONG", "CAPBD", "DAUMAY", "XANG", "DIESEL", "THUYLUC", "PHANH", "NHIENLIEU", "GIELAU"]
-        h = skel(head)
+        h = _plain(head)
         if sum(1 for k in keys if k in h) >= 5:
-            return t
-    return None
+            # nhiều biến thể cùng khớp: chọn bản có nhiều ô tiêu đề trùng chữ nhất (EPL0 hay V220 0, Giờ máy hay Số km…)
+            sc = sum(1 for row in t["header"] for c in row if c and _plain(c) in h)
+            if sc > best_sc:
+                best, best_sc = t, sc
+    return best
 
 
 # ------------------------------------------------------------------ chuẩn hóa từng loại ô

@@ -87,6 +87,13 @@ Xung đột với phần đã làm: không; chỉ áp cho bảng khớp mẫu (c
 | R37 | Suy luận kiểm tra chéo: dòng Cộng = tổng các dòng của nhóm (xuyên trang), Tổng cộng = tổng các Cộng, giờ hoạt động không nhỏ hơn tháng trước, mỗi dòng chỉ một cấp BD; lệch thì hỏi lại kèm ảnh ô gốc và lý do | Đạt (3/12) |
 | R38 | Ghi nhớ: nút "💾 Ghi nhớ bản đã sửa" lưu danh sách phương tiện, giờ hoạt động và chỗ sửa Stt/tên/giờ-km (file trên máy + bảng Supabase `pdf_tool_memory`); lần sau tự áp dụng. Số đếm không học (đổi theo tháng) | Đạt (3/12) |
 
+## Bổ sung 4/12/2026 – Mẫu tương đương khác hãng phân phối (R39)
+Nguồn: dự thảo biểu mẫu BM 01.01 mới (11/2026) đổi tên cột: Mỡ V220 0/V220 3 → EPL0/EPL3 (cùng loại mỡ, khác hãng phân phối), "Số km" → "Giờ máy", "Phương tiện thiết bị, công cụ xếp dỡ" → "PTTB, CCXD"; bề rộng cột khác bản T10. Hiểu yêu cầu của người dùng: app phải nhận ra các mẫu tương đương này là cùng một biểu mẫu.
+Xung đột với phần đã làm: không (thêm biến thể mẫu, mẫu T10 giữ nguyên; danh sách phương tiện và bộ nhớ ghi nhớ dùng chung).
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R39 | Nhận ra cả hai bản biểu mẫu kế hoạch sửa chữa, bảo dưỡng tháng (bản T10 và BM 01.01 11/2026): PDF scan nhận theo lưới cột, PDF có lớp chữ nhận theo chữ tiêu đề (V220 ≡ EPL); tiêu đề xuất ra đúng tên của bản nguồn; danh sách phương tiện và ghi nhớ dùng chung | Đạt (4/12) thử trên bản biểu mẫu mới dựng từ file docx của người dùng, cả PDF có lớp chữ lẫn PDF scan 300 DPI: nhận đúng biến thể, tiêu đề ra EPL0/EPL3/Giờ máy; bản T10 không đổi (trang 3: 100% ô giống bản trước). Chưa thử trên bản in/quét thật của biểu mẫu mới: lưới cột lấy từ bản dựng docx, nếu bản in lệch hơn 0,6% bề rộng bảng thì không nhận mẫu (rơi về đọc chung như trước) |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.
