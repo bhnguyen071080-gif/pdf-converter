@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-04 – Sửa lỗi tạo file Word quá chậm (bảng nhiều cột)
+**Nguyên nhân:** thử bản online với T10: chuyển + xem trước 47 giây, nhận đúng biểu mẫu (234 ô tự sửa, 22 chỗ ⚠), tạo Excel được, nhưng "Tạo file Word" chạy hơn 3 phút không ra nút tải. Đo cục bộ: `build_docx` 66 giây, vì `tbl.cell(r, c)` của python-docx tính lại cả lưới mỗi lần gọi (26 cột × ~40 hàng × nhiều lần).
+**Sửa:** `pdf_to_word._add_table` lấy lưới ô một lần (`_live`, tra lại chỉ khi ô đã bị gộp). Còn 2 giây; nội dung 10/10 bảng giống hệt bản cũ. Hồi quy 29/29.
+**Chưa kiểm online sau sửa:** cần đẩy lên và khởi động lại app rồi thử lại.
+
 ## 2026-12-03 – Biểu mẫu cố định: nhận mẫu, suy luận, ghi nhớ (R34–R38)
 **Nguyên nhân:** bản "Kế hoạch sửa chữa, bảo dưỡng T10" (9 trang scan, mẫu giống nhau mọi tháng) chuyển sai: tiêu đề cột vỡ, tên phương tiện/giờ-km đọc sai, ô số ra chữ rác, mất dấu "1", gộp ô bừa. Máy không biết mẫu quen, không kiểm tra hợp lý, không nhớ chỗ người dùng đã sửa.
 **Thêm:** `templates/kh_bao_duong_thang.json` (26 cột, 11 nhóm, 139 dòng phương tiện), `template_utils.py` (nhận mẫu theo lưới cột/chữ tiêu đề; căn dòng với danh sách mẫu bằng quy hoạch động; chuẩn hoá giờ/km "xx.xxx / n"; kiểm chéo Cộng/Tổng cộng, giờ không nhỏ hơn tháng trước, mỗi dòng một cấp BD; bộ nhớ file cục bộ + bảng Supabase `pdf_tool_memory`). `pdf_to_excel.py`: đọc từng ô theo kiểu cột (chỉ ký tự số, nét đứng đơn = "1", "?" khi có mực mà không ra số), `clean_spans` chống ô gộp chồng lấn (lỗi `MergedCell read-only`), gộp vùng bảng chồng nhau, lưu `y_edges`/`height`. `pdf_to_word.py`: trang scan ngang → Word ngang; chiều cao hàng theo bản gốc, co lại cho vừa trang; đoạn đệm 1 pt sau bảng. `app.py`: ô tích "Dùng biểu mẫu đã biết", thông báo mẫu đã nhận, hiện lý do ⚠, nút "💾 Ghi nhớ bản đã sửa cho các tháng sau". Thêm 6 bài kiểm.

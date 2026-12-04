@@ -159,6 +159,14 @@ def _add_text_item(doc, it: dict, page_w_px: int, prev_bottom_px: int | None, pi
 _NUMLIKE = re.compile(r"^[\d.,\-/\s]+$")
 
 
+def _live(tbl, grid, nc, r, c):
+    """Ô (r, c) từ lưới đã lấy sẵn; nếu ô đã bị gộp mất khỏi cây XML thì tra lại bằng tbl.cell (chậm nhưng hiếm)."""
+    cell = grid[r * nc + c]
+    if cell._tc.getparent() is None:
+        cell = tbl.cell(r, c)
+    return cell
+
+
 def _add_table(doc, it: dict, size: float = SIZE, page_h: int = 0):
     cells = it["cells"]
     nr, nc = len(cells), len(cells[0])
@@ -176,10 +184,11 @@ def _add_table(doc, it: dict, size: float = SIZE, page_h: int = 0):
         widths = [w * k for w in widths]
     else:
         widths = [TEXT_W / nc] * nc
+    grid = list(tbl._cells)  # lấy lưới ô MỘT lần (tbl.cell() tính lại cả lưới mỗi lần gọi: bảng 26 cột mất cả phút)
     for c in range(nc):
         tbl.columns[c].width = Inches(widths[c])  # lưới cột (LibreOffice/Word đọc từ đây)
         for r in range(nr):
-            tbl.cell(r, c).width = Inches(widths[c])
+            grid[r * nc + c].width = Inches(widths[c])
     spans = it.get("spans") or [(r, c, 1, 1) for r in range(nr) for c in range(nc)]
     hdr = it.get("header_rows", 1)
     fsize = max(9.0, size - 3.0)
@@ -196,9 +205,9 @@ def _add_table(doc, it: dict, size: float = SIZE, page_h: int = 0):
             trPr = tbl.rows[r]._tr.get_or_add_trPr()
             trPr.append(parse_xml(f'<w:trHeight {nsdecls("w")} w:val="{int(hs[r] * 20)}" w:hRule="exact"/>'))
     for r, c, rs, cs in spans:
-        cell = tbl.cell(r, c)
+        cell = _live(tbl, grid, nc, r, c)
         if rs > 1 or cs > 1:
-            cell = cell.merge(tbl.cell(r + rs - 1, c + cs - 1))
+            cell = cell.merge(_live(tbl, grid, nc, r + rs - 1, c + cs - 1))
         txt = cells[r][c]
         cell.text = ""
         parts = txt.split("\n") if txt else [""]
