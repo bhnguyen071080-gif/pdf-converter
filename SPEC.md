@@ -94,6 +94,15 @@ Xung đột với phần đã làm: không (thêm biến thể mẫu, mẫu T10 
 |---|---|---|
 | R39 | Nhận ra cả hai bản biểu mẫu kế hoạch sửa chữa, bảo dưỡng tháng (bản T10 và BM 01.01 11/2026): PDF scan nhận theo lưới cột, PDF có lớp chữ nhận theo chữ tiêu đề (V220 ≡ EPL); tiêu đề xuất ra đúng tên của bản nguồn; danh sách phương tiện và ghi nhớ dùng chung | Đạt (4/12) thử trên bản biểu mẫu mới dựng từ file docx của người dùng, cả PDF có lớp chữ lẫn PDF scan 300 DPI: nhận đúng biến thể, tiêu đề ra EPL0/EPL3/Giờ máy; bản T10 không đổi (trang 3: 100% ô giống bản trước). Chưa thử trên bản in/quét thật của biểu mẫu mới: lưới cột lấy từ bản dựng docx, nếu bản in lệch hơn 0,6% bề rộng bảng thì không nhận mẫu (rơi về đọc chung như trước) |
 
+## Bổ sung 4/12/2026 (chiều) – Suy luận và hỏi lại đúng chỗ (R40–R42)
+Nguồn: người dùng nhận xét về kết quả T10: (1) danh sách phương tiện đã biết, không nên hỏi lại tên; (2) hỏi quá nhiều là do cách suy nghĩ sai; (3) cần suy luận để hiểu, không chỉ đánh dấu; (4) chỉ hỏi lại số còn nghi vấn.
+Xung đột với phần đã làm: có – thay quy tắc đánh dấu của R31/R35–R37 (đánh dấu mọi ô độ tin cậy < 70% và vài ô quanh chỗ cộng lệch) bằng đánh dấu sau suy luận; các phần còn lại giữ nguyên.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R40 | Tên và Stt phương tiện lấy theo vị trí trong danh sách mẫu: dòng đã được các dòng kề định vị đúng trình tự (kể cả dòng Cộng/nhãn nhóm bị OCR thành chữ rác) thì không hỏi lại; chỉ hỏi dòng nằm ngoài trình tự hoặc không có trong danh sách | Đạt (phần 1 T10); phần 2 chưa có mẫu |
+| R41 | Suy luận bằng ràng buộc cộng hai chiều: số đã được Cộng/Tổng cộng xác nhận thì không hỏi lại; ô Cộng/Tổng cộng đọc TRỐNG mà các dòng có số thì máy tự điền (ghi chú 'máy suy ra', xem được trong danh sách); ô đã có số mà lệch thì dùng Tổng cộng làm chứng (chỉ khi đủ mọi nhóm) để xác định ô Cộng hay ô dòng sai và đưa gợi ý số kèm lý do, không tự sửa | Đạt (kiểm thử tổng hợp + T10); độ đúng của gợi ý trên bản scan thật chưa đo |
+| R42 | Chỉ hỏi lại số còn nghi vấn sau suy luận, kèm ảnh gốc và gợi ý (nút dùng gợi ý); đếm theo ô cần xem, không đếm theo bảng | Đạt (giao diện chưa thử online) |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

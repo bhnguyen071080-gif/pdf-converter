@@ -549,29 +549,76 @@ def test_template_repairs_names_hours_counts(tmp_path, monkeypatch):
     assert it["tpl"]["part"] == 1 and it["tpl"]["fixed"] > 0
 
 
-def test_template_crosscheck_total_and_flags():
+def _sum_table(rows, conf=None):
+    """Bảng giả lập đã gán loại dòng: rows = [(loại, {cột: giá trị})]; dùng cho kiểm thử suy luận cộng."""
+    cells, kinds = [[""] * 26, [""] * 26], ["header", "header"]
+    for k, vals in rows:
+        r = [""] * 26
+        for c, v in vals.items():
+            r[c] = v
+        cells.append(r)
+        kinds.append(k)
+    return {"type": "table", "cells": cells, "kinds": kinds, "spans": [], "header_rows": 2, "review": [],
+            "conf": conf or {}, "tpl": {"part": 1, "ngroups": sum(1 for k in kinds if k == "total")}}
+
+
+def test_reason_confirmed_by_sum_drops_low_conf_flag():
+    """Số đã được dòng Cộng và Tổng cộng xác nhận thì không hỏi lại dù máy đọc độ tin cậy thấp (R41)."""
+    import template_utils as tu
+    it = _sum_table([("item", {11: "20"}), ("item", {11: "29"}), ("total", {11: "49"}), ("grand", {11: "49"})])
+    it["review"] = [{"r": 2, "c": 11, "conf": 55, "text": "20", "why": "máy đọc chưa chắc (55%)"}]
+    st = tu.crosscheck([{"items": [it]}])
+    assert it["review"] == [] and st["confirmed"] == 1 and st["asked"] == 0
+
+
+def test_reason_total_is_witnessed_by_grand_total():
+    """Cộng nhóm 1 lệch, nhưng Tổng cộng khớp tổng các dòng nhóm -> chính ô Cộng đọc sai: gợi ý số đúng (R41)."""
+    import template_utils as tu
+    it = _sum_table([("item", {11: "20"}), ("item", {11: "29"}), ("total", {11: "42"}),
+                     ("item", {11: "10"}), ("total", {11: "10"}), ("grand", {11: "59"})])
+    st = tu.crosscheck([{"items": [it]}])
+    rv = [v for v in it["review"] if v["c"] == 11]
+    assert len(rv) == 1 and rv[0]["r"] == 4 and rv[0]["suggest"] == "49" and "Tổng cộng" in rv[0]["why"]
+    assert it["cells"][4][11] == "42"  # không tự sửa
+    assert st["suggested"] == 1
+
+
+def test_reason_item_cell_misread_suggested():
+    """Cộng được Tổng cộng xác nhận mà các dòng cộng lệch -> một ô dòng đọc sai; gợi ý ô hợp lý nhất (R41)."""
+    import template_utils as tu
+    it = _sum_table([("item", {11: "35"}), ("item", {11: "10"}), ("total", {11: "48"}),
+                     ("item", {11: "10"}), ("total", {11: "10"}), ("grand", {11: "58"})],
+                    conf={(3, 11): 90, (2, 11): 40})
+    tu.crosscheck([{"items": [it]}])
+    sug = [v for v in it["review"] if v.get("suggest") is not None]
+    assert len(sug) == 1 and sug[0]["r"] == 2 and sug[0]["suggest"] == "38"
+
+
+def test_reason_asks_with_candidates_when_no_evidence():
+    """Không có Tổng cộng làm chứng: không tự quyết, hỏi lại và nêu khả năng (R42)."""
+    import template_utils as tu
+    it = _sum_table([("item", {25: "3"}), ("item", {25: "3"}), ("total", {25: "12"})])
+    st = tu.crosscheck([{"items": [it]}])
+    assert st["asked"] >= 1 and st["suggested"] == 0
+    assert any(v["c"] == 25 and "cộng" in v["why"].lower() for v in it["review"])
+
+
+def test_reason_cols_3_4_joined():
+    import template_utils as tu
+    it = _sum_table([("item", {4: "1"}), ("item", {3: "1"}), ("total", {3: "2"})])
+    tu.crosscheck([{"items": [it]}])
+    assert not any(v["c"] in (3, 4) for v in it["review"])
+
+
+def test_anchored_name_not_flagged():
+    """Dòng có tên máy đọc kém nhưng nằm giữa hai dòng đúng trình tự danh sách mẫu thì không hỏi lại tên (R40)."""
     import template_utils as tu
     t = tu.load_templates()[0]
-    rows = [("", "1.1", "Tukan 05", "31.047 / 192", {4: "1", 14: "15", 25: "3"}),
-            ("", "1.2", "Tukan 06", "32.048 / 178", {4: "1", 14: "15", 25: "3"}),
-            ("", "", "Cộng", "", {3: "2", 14: "30", 25: "12"})]  # sai: giẻ lau phải là 6
-    it = _tpl_table(rows, t)
-    it["cells"].insert(2, ["1", "Cần trục chân đế"] + [""] * 24)
+    it = _tpl_table([("", "3.11", "RTG 19", "21.399 / 169", {4: "1"}), ("", "3.12", "R7G ZO", "20.041 / 171", {4: "1"}),
+                     ("", "3.13", "RTG 21", "14.290 / 88", {4: "1"})], t)
     tu.refine(t, it)
-    it["tpl"]["part"] = 1
-    n = tu.crosscheck([{"items": [it]}])
-    assert n == 1
-    assert any(v["c"] == 25 and "cộng" in v["why"].lower() for v in it["review"])
-    # hai cột 3 và 4 được tính chung: tổng ô 3 = 2 khớp tổng cột 3+4 = 2, không bị báo
-    assert not any(v["c"] == 3 for v in it["review"])
-    # ô tổng chỉ lệch 1 chữ số: KHÔNG tự sửa (thử trên T10: tự sửa sai nhiều hơn đúng), chỉ gợi ý số cộng được
-    rows2 = [("", "1.1", "Tukan 05", "31.047 / 192", {4: "1", 11: "20"}), ("", "1.2", "Tukan 06", "32.048 / 178", {4: "1", 11: "29"}),
-             ("", "", "Cộng", "", {3: "2", 11: "42"})]
-    it2 = _tpl_table(rows2, t)
-    it2["cells"].insert(2, ["1", "Cần trục chân đế"] + [""] * 24)
-    tu.refine(t, it2)
-    assert tu.crosscheck([{"items": [it2]}]) == 1
-    assert it2["cells"][-1][11] == "42" and any("cộng các dòng ra 49" in v["why"] for v in it2["review"])
+    assert it["cells"][3][1] == "RTG 20"
+    assert not any(v["r"] == 3 and v["c"] == 1 for v in it["review"])
 
 
 def test_template_hours_not_below_last_month_and_memory(tmp_path, monkeypatch):
@@ -654,3 +701,25 @@ def test_template_variants_v220_epl_equivalent():
     grid = lambda t: [int(x * 10000) for x in t["col_frac"]]
     assert tu.match_grid(grid(new)) is new and tu.match_grid(grid(old)) is old  # PDF scan (lưới cột)
     assert tu.match_cells([["a"] * 26]) is None
+
+
+def test_reason_positional_total_row():
+    """Dòng Cộng bị OCR thành chữ rác nhưng đứng đúng vị trí giữa 2 dòng đã định vị -> vẫn nhận là dòng Cộng (R40)."""
+    import template_utils as tu
+    t = tu.load_templates()[0]
+    seq = tu.known_seq(t, None)
+    i = next(k for k, e in enumerate(seq) if e["kind"] == "total")
+    rows = [("", e["stt"], e["name"], "1.000 / 1", {4: "1"}) for e in seq[i - 3:i]]
+    rows += [("", "", "Ir;", "", {4: "1", 14: "12"}), ("", seq[i + 1]["stt"], seq[i + 1]["name"], "", {})]
+    it = _tpl_table(rows, t)
+    tu.refine(t, it)
+    assert it["kinds"][5] == "total" and it["cells"][5][1] == "Cộng"
+
+
+def test_reason_empty_total_filled_not_asked():
+    """Ô Cộng/Tổng cộng đọc ra trống mà các dòng có số -> máy tự điền kèm ghi chú 'suy ra', không hỏi (R41)."""
+    import template_utils as tu
+    it = _sum_table([("item", {11: "20"}), ("item", {11: "29"}), ("total", {}), ("grand", {})])
+    st = tu.crosscheck([{"items": [it]}])
+    assert it["cells"][4][11] == "49" and it["cells"][5][11] == "49"
+    assert st["inferred"] == 2 and not it["review"] and len(it["inferred"]) == 2

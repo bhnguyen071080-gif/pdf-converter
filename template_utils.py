@@ -412,6 +412,32 @@ def align_rows(tpl: dict, cells: list[list[str]], mem: dict | None = None, first
             j -= 1
         else:
             i -= 1
+    # suy luận theo vị trí: dòng không khớp chữ nhưng nằm giữa hai dòng đã định vị, mà số dòng giữa hai điểm đúng bằng
+    # số dòng mẫu còn thiếu -> dòng đó chính là dòng mẫu ở vị trí ấy (vd. dòng Cộng bị OCR thành chữ rác)
+    idx = {id(e): k for k, e in enumerate(seq)}
+    ms = sorted(matches)
+    for a, b in zip(ms, ms[1:]):
+        i1, i2 = idx[id(matches[a][0])], idx[id(matches[b][0])]
+        if b - a > 1 and i2 - i1 == b - a:
+            for r in range(a + 1, b):
+                if r in live and r not in matches:
+                    e = seq[i1 + (r - a)]
+                    matches[r] = (e, 0.5)
+                    kinds[r] = e["kind"]
+    # đầu/cuối trang: dòng chữ rác đứng ngay trước dòng đầu tiên/sau dòng cuối cùng đã khớp, mà mẫu ở vị trí đó là dòng
+    # không phải phương tiện (nhãn nhóm, Cộng) -> gán theo vị trí
+    if ms:
+        for step, edge in ((-1, ms[0]), (1, ms[-1])):
+            k0 = idx[id(matches[edge][0])]
+            r = edge + step
+            while first <= r < len(cells):
+                k = k0 + (r - edge)
+                if not (0 <= k < len(seq)):
+                    break
+                if r in live and r not in matches and seq[k]["kind"] != "item":
+                    matches[r] = (seq[k], 0.5)
+                    kinds[r] = seq[k]["kind"]
+                r += step
     return kinds, matches
 
 
@@ -487,6 +513,29 @@ def refine(tpl: dict, it: dict, mem: dict | None = None) -> dict:
         kinds[0:2] = ["header", "header"][:nr]
     # 4+5) thay chữ theo dòng mẫu đã gióng; điểm thấp thì hỏi lại
     item_rows = [r for r in range(2, nr) if kinds[r] == "item"]
+    seq_idx = {(e["kind"], e["stt"], e["name"]): i for i, e in enumerate(known_seq(tpl, mem))}
+
+    anch_skip = {r for r, m0 in matches.items() if m0[1] == 0.5}  # dòng suy ra theo vị trí không dùng làm mốc
+
+    def sidx(r):
+        m0 = matches.get(r)
+        return seq_idx.get((m0[0]["kind"], m0[0]["stt"], m0[0]["name"])) if m0 else None
+
+    def anchored(r):
+        """Dòng đã được định vị bởi dòng đã khớp gần nhất (đúng thứ tự và đúng khoảng cách trong danh sách mẫu,
+        kể cả khi giữa hai dòng có dòng trống) thì danh tính chắc chắn, không cần hỏi lại."""
+        i = sidx(r)
+        if i is None:
+            return False
+        for d in (-1, 1):
+            q = r + d
+            while 2 <= q < nr and q not in matches:
+                q += d
+            j = sidx(q) if 2 <= q < nr else None
+            if j is not None and (i - j) == (r - q) and q not in anch_skip:
+                return True
+        return False
+
     for r in range(2, nr):
         if r not in matches:
             if kinds[r] == "item" and (cells[r][0].strip() or cells[r][1].strip()):
@@ -495,7 +544,7 @@ def refine(tpl: dict, it: dict, mem: dict | None = None) -> dict:
         e, sc = matches[r]
         if e["kind"] == "item":
             if cells[r][0] != e["stt"] or cells[r][1] != e["name"]:
-                if sc < 0.78:
+                if sc < 0.78 and not anchored(r):
                     flag(r, 1, f"khớp '{e['name']}' (điểm {sc:.0%}), máy đọc '{cells[r][1]}'")
                 setc(r, 0, e["stt"])
                 setc(r, 1, e["name"])
@@ -551,76 +600,37 @@ def refine(tpl: dict, it: dict, mem: dict | None = None) -> dict:
         if (f["r"], f["c"]) not in seen:
             seen.add((f["r"], f["c"]))
             out.append(f)
-    it["tpl"] = {"id": tpl["id"], "name": tpl["name"], "fixed": fixed, "matched": len(m), "items": len(item_rows), "part": 1}
+    it["tpl"] = {"id": tpl["id"], "name": tpl["name"], "fixed": fixed, "matched": len(m), "items": len(item_rows), "part": 1, "ngroups": len(tpl["groups"])}
     it["kinds"] = kinds
     it["review"] = [v for v in it.get("review", []) if (v["r"], v["c"]) not in seen and v["r"] >= 2] + out
     it["orig"] = [row[:] for row in cells]
     return {"fixed": fixed, "flagged": len(out)}
 
 
-# ------------------------------------------------------------------ kiểm tra chéo: Cộng = tổng các dòng
-def _edit1(a: str, b: str) -> bool:
-    """a và b cách nhau đúng một thay/chèn/xóa ký tự."""
-    if a == b or abs(len(a) - len(b)) > 1:
-        return False
-    if len(a) == len(b):
-        return sum(x != y for x, y in zip(a, b)) == 1
-    a, b = (a, b) if len(a) < len(b) else (b, a)
-    return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
+# ------------------------------------------------------------------ suy luận: Cộng = tổng các dòng, Tổng cộng = tổng các Cộng
+_NHAM = {frozenset(p) for p in ("17", "38", "56", "59", "68", "08", "06", "09", "27", "49", "89", "35", "14", "23", "58", "13", "47")}  # cặp chữ số hay đọc nhầm
 
 
-def crosscheck(results: list[dict]) -> int:
-    """Đi qua các bảng theo thứ tự trang. Dòng "Cộng" phải bằng tổng các dòng phương tiện của nhóm (cột 3 và 4 gộp chung);
-    "Tổng cộng" phải bằng tổng các dòng "Cộng". Lệch -> đánh dấu ô tổng và vài ô số khả nghi nhất. Trả số chỗ lệch."""
-    bad = 0
+def _plaus(old: str, new: str) -> float:
+    """Độ hợp lý (0..1) của việc máy đọc nhầm `new` thành `old` (chữ số hay nhầm, thiếu/dư nét)."""
+    if old == new:
+        return 0.0
+    if not old or not new:
+        return 0.6  # thiếu hoặc dư một nét/chữ số
+    if len(old) == len(new):
+        d = [(x, y) for x, y in zip(old, new) if x != y]
+        return (0.9 if all(frozenset(t) in _NHAM for t in d) else 0.3) / len(d)  # càng nhiều chữ số lệch càng ít khả dĩ
+    return 0.5 if abs(len(old) - len(new)) == 1 and (old in new or new in old) else 0.15
+
+
+def crosscheck(results: list[dict]) -> dict:
+    """Suy luận bằng ràng buộc cộng, hai chiều (Cộng = Σ dòng nhóm; Tổng cộng = Σ Cộng; cột 3+4 gộp chung):
+    - tổng khớp: các số liên quan được xác nhận (bỏ cờ 'máy đọc chưa chắc');
+    - lệch: dùng Tổng cộng làm chứng độc lập để xác định nên nghi ô Cộng hay ô một dòng, và đưa gợi ý số cụ thể;
+    - không đủ căn cứ: hỏi lại, nêu các khả năng. Không tự sửa số nào. Trả {'confirmed': số ô, 'suggested': n, 'asked': n}."""
+    groups: list[dict] = []
     acc: list[tuple[dict, int]] = []
-    tot: list[tuple[dict, int]] = []
-
-    def val(it, r, c):
-        v = it["cells"][r][c].strip()
-        return int(v) if v.isdigit() else (0 if not v else None)
-
-    def sums(rows, cols):
-        res = {}
-        for cg in cols:
-            s = 0
-            for it, r in rows:
-                for c in cg:
-                    x = val(it, r, c)
-                    if x is None:
-                        s = None
-                        break
-                    s += x
-                if s is None:
-                    break
-            res[cg] = s
-        return res
-
-    COLS = [(3, 4)] + [(c,) for c in range(5, 26)]
-
-    def check(rows, it, r, what):
-        nonlocal bad
-        got = sums([(it, r)], COLS)
-        want = sums(rows, COLS)
-        for cg in COLS:
-            if got[cg] is None or want[cg] is None or got[cg] == want[cg]:
-                continue
-            c = cg[0]
-            it.setdefault("review", [])
-            bad += 1
-            if not any(v["r"] == r and v["c"] == c for v in it["review"]):
-                it["review"].append({"r": r, "c": c, "conf": 60, "text": it["cells"][r][c],
-                                     "why": f"{what}: ô tổng ghi {got[cg]} nhưng cộng các dòng ra {want[cg]} (xem ảnh để chọn số đúng)",
-                                     "png": it.get("_png", {}).get((r, c))})
-            cand = [(it2.get("conf", {}).get((r2, cc), 100), it2, r2, cc) for it2, r2 in rows for cc in cg
-                    if it2["cells"][r2][cc].strip()]
-            for cf, it2, r2, cc in sorted(cand, key=lambda t: t[0])[:2]:
-                it2.setdefault("review", [])
-                if not any(v["r"] == r2 and v["c"] == cc for v in it2["review"]):
-                    it2["review"].append({"r": r2, "c": cc, "conf": int(cf), "text": it2["cells"][r2][cc],
-                                          "why": f"cột này cộng lệch (tổng ghi {got[cg]}, cộng dòng ra {want[cg]}): ô đọc kém nhất",
-                                          "png": it2.get("_png", {}).get((r2, cc))})
-
+    grand = None
     for res in results:
         for it in res["items"]:
             if it.get("type") != "table" or not it.get("tpl") or it["tpl"].get("part") != 1:
@@ -631,12 +641,159 @@ def crosscheck(results: list[dict]) -> int:
                 elif k == "group":
                     acc = []
                 elif k == "total":
-                    check(acc, it, r, "Cộng nhóm")
-                    tot.append((it, r))
+                    groups.append({"items": acc, "tot": (it, r)})
                     acc = []
                 elif k == "grand":
-                    check(tot, it, r, "Tổng cộng")
-    return bad
+                    grand = (it, r)
+
+    def val(it, r, cg):
+        s = 0
+        for c in cg:
+            v = it["cells"][r][c].strip()
+            if v and not v.isdigit():
+                return None
+            s += int(v) if v else 0
+        return s
+
+    def vsum(rows, cg):
+        xs = [val(it, r, cg) for it, r in rows]
+        return None if any(x is None for x in xs) else sum(xs)
+
+    stat = {"confirmed": 0, "suggested": 0, "asked": 0, "inferred": 0}
+    ok_cells: set = set()
+    # Tổng cộng chỉ làm chứng được khi đã thấy đủ mọi nhóm của biểu mẫu (thiếu nhóm thì tổng các Cộng không đầy đủ)
+    full = False
+    if grand:
+        ng = grand[0]["tpl"].get("ngroups")
+        full = ng is not None and ng == len(groups)
+
+    def add(it, r, c, why, suggest=None):
+        it.setdefault("review", [])
+        rv = {"r": r, "c": c, "conf": int(it.get("conf", {}).get((r, c), 60)), "text": it["cells"][r][c], "why": why,
+              "png": it.get("_png", {}).get((r, c))}
+        if suggest is not None:
+            rv["suggest"] = suggest
+        it["review"] = [v for v in it["review"] if not (v["r"] == r and v["c"] == c)] + [rv]
+        stat["suggested" if suggest is not None else "asked"] += 1
+
+    def infer_fill(it, r, c, v, why):
+        """Ô tổng đọc ra TRỐNG mà các dòng có số: ô tổng bản in chắc chắn bằng tổng -> điền và ghi chú 'máy suy ra' (không hỏi)."""
+        it["cells"][r][c] = v
+        it.setdefault("inferred", []).append({"r": r, "c": c, "value": v, "why": why})
+        stat["inferred"] += 1
+
+    def item_candidates(g, cg, delta):
+        """Ô dòng nào đọc sai thì sửa thành đúng để cột khớp (đổi giá trị đúng một ô). Trả [(điểm, it, r, c, giá trị mới)]."""
+        out = []
+        for it, r in g["items"]:
+            for c in cg:
+                old = it["cells"][r][c].strip()
+                if not old.isdigit():
+                    continue
+                nv = int(old) + delta
+                if nv < 0 or (c in (3, 4, 5) and nv > 1):
+                    continue
+                nt = str(nv) if nv else ""
+                cf = it.get("conf", {}).get((r, c), 80)
+                out.append((_plaus(old, nt) * (1.3 - min(cf, 100) / 100), it, r, c, nt))
+        return sorted(out, key=lambda t: -t[0])
+
+    COLS = [(3, 4)] + [(c,) for c in range(5, 26)]
+    for cg in COLS:
+        info = []
+        for g in groups:
+            it_t, r_t = g["tot"]
+            info.append((vsum(g["items"], cg), val(it_t, r_t, cg), g))
+        for s_, t_, g in info:
+            tx = g["tot"][0]["cells"][g["tot"][1]][cg[0]].strip()
+            if t_ is None and s_ is not None and cg == (cg[0],) and tx and not tx.isdigit():
+                add(g["tot"][0], g["tot"][1], cg[0], f"ô Cộng đọc ra '{tx}' (không phải số), các dòng của nhóm cộng ra {s_}", str(s_) if s_ else "")
+        tots = [t for _, t, _ in info]
+        sum_t = None if (not full or any(t is None for t in tots)) else sum(tots)
+        gv = val(grand[0], grand[1], cg) if grand and full and any(grand[0]["cells"][grand[1]][c].strip() for c in cg) else None  # ô Tổng cộng trống thì không làm chứng
+        grand_ok = gv is not None and sum_t is not None and gv == sum_t
+        bad = [i for i, (s_, t_, _) in enumerate(info) if s_ is not None and t_ is not None and s_ != t_]
+
+        def mark_ok(it, r):
+            for c in cg:
+                ok_cells.add((id(it), r, c))
+
+        for s_, t_, g in info:
+            if s_ is not None and s_ == t_:
+                for it, r in g["items"]:
+                    mark_ok(it, r)
+                mark_ok(*g["tot"])
+        if grand_ok:
+            for _, _, g in info:
+                mark_ok(*g["tot"])
+            mark_ok(*grand)
+        if grand and not bad and gv is not None and sum_t is not None and gv != sum_t:
+            if not grand[0]["cells"][grand[1]][cg[0]].strip() and sum_t > 0:
+                infer_fill(grand[0], grand[1], cg[0], str(sum_t), f"ô Tổng cộng đọc ra trống; các dòng Cộng cộng ra {sum_t}")
+            else:
+                add(grand[0], grand[1], cg[0], f"Tổng cộng ghi {gv}, nhưng các dòng Cộng (đều khớp với các dòng nhóm) cộng lại ra {sum_t}: "
+                    "nhiều khả năng ô Tổng cộng đọc sai", str(sum_t))
+        if not bad:
+            continue
+        # giả thiết cho từng nhóm lệch: Cộng đọc sai (số đúng = tổng dòng) hay một ô dòng đọc sai (Cộng đúng); Tổng cộng làm chứng
+        chosen = None
+        if gv is not None and len(bad) <= 6 and all(t is not None for t in tots):
+            from itertools import combinations
+            hits = []
+            for k in range(len(bad) + 1):
+                for sub in combinations(bad, k):
+                    exp = sum((info[i][0] if i in sub else info[i][1]) for i in range(len(info)))
+                    if exp == gv:
+                        hits.append(set(sub))
+            hits = [h for h in hits if len(h) == min(len(x) for x in hits)] if hits else []  # ít ô sai nhất
+            chosen = hits[0] if len(hits) == 1 else None
+        for i in bad:
+            s_, t_, g = info[i]
+            it_t, r_t = g["tot"]
+            c0 = cg[0]
+            delta = t_ - s_
+            if chosen is not None and i in chosen:
+                add(it_t, r_t, c0, f"Cộng nhóm ghi {t_} nhưng các dòng cộng ra {s_}, và Tổng cộng ({gv}) chỉ khớp nếu ô Cộng này là {s_}",
+                    str(s_) if s_ else "")
+                continue
+            if chosen is None and not it_t["cells"][r_t][cg[0]].strip() and s_ > 0:
+                # ô Cộng đọc ra trống mà các dòng có số: nhiều khả năng ô Cộng bị bỏ sót -> gợi ý tổng các dòng
+                infer_fill(it_t, r_t, c0, str(s_), f"ô Cộng đọc ra trống; các dòng của nhóm cộng ra {s_}")
+                continue
+            if chosen is None:  # không có Tổng cộng làm chứng: chỉ hỏi đúng ô Cộng, nêu cả hai khả năng, không gợi ý bừa
+                add(it_t, r_t, c0, f"Cộng nhóm ghi {t_} nhưng các dòng cộng ra {s_}: ô Cộng này hoặc một ô dòng đọc sai "
+                    f"(nếu ô Cộng là {s_ or 'trống'} thì khớp)")
+                continue
+            # Tổng cộng xác nhận ô Cộng đúng -> một ô dòng đọc sai {delta:+d}: nêu tối đa 2 ô khả dĩ nhất
+            top = [c for c in item_candidates(g, cg, delta) if c[0] >= 0.45][:2]
+            why0 = f"Cộng nhóm ghi {t_} (được Tổng cộng {gv} xác nhận) nhưng các dòng cộng ra {s_}: một ô dòng đọc sai {delta:+d}"
+            if not top:
+                add(it_t, r_t, c0, why0 + " (không rõ ô nào, xem lại các dòng của nhóm)")
+                continue
+            clear = len(top) == 1 or top[0][0] >= 1.5 * top[1][0]
+            for k, (sc, it2, r2, c2, nt) in enumerate(top):
+                add(it2, r2, c2, f"{why0}; nếu ô này là '{nt or 'trống'}' thì khớp", nt if (clear and k == 0) else None)
+    # lượt 2: ô Tổng cộng trống, mọi nhóm đã có Cộng khớp các dòng -> tổng các Cộng là số cần điền
+    if grand and full:
+        for cg in COLS:
+            if any(grand[0]["cells"][grand[1]][c].strip() for c in cg):
+                continue
+            pairs = [(vsum(g["items"], cg), val(*g["tot"], cg)) for g in groups]
+            if all(a_ is not None and a_ == b_ for a_, b_ in pairs) and sum(a_ for a_, _ in pairs) > 0:
+                tot = sum(a_ for a_, _ in pairs)
+                infer_fill(grand[0], grand[1], cg[0], str(tot), f"ô Tổng cộng đọc ra trống; các dòng Cộng cộng ra {tot}")
+    # bỏ cờ 'máy đọc chưa chắc' ở ô đã được tổng xác nhận
+    for res in results:
+        for it in res["items"]:
+            if it.get("type") == "table" and it.get("review"):
+                keep = []
+                for v in it["review"]:
+                    if (id(it), v["r"], v["c"]) in ok_cells and v.get("why", "").startswith("máy đọc chưa chắc"):
+                        stat["confirmed"] += 1
+                        continue
+                    keep.append(v)
+                it["review"] = keep
+    return stat
 
 
 def drop_scratch(results: list[dict]) -> None:
@@ -659,7 +816,9 @@ def postprocess(results: list[dict], mem: dict | None = None) -> list[str]:
             if t:
                 refine(t, it, mem)
                 used.append(t["id"])
-    crosscheck(results)
+    stat = crosscheck(results)
+    if results:
+        results[0]["reason"] = stat
     drop_scratch(results)
     return used
 

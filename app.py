@@ -130,20 +130,29 @@ def pdf_side():
         if tpls:
             nfix = sum(t["fixed"] for t in tpls)
             st.info(f"📋 Đã nhận ra biểu mẫu **{tpls[0]['name']}** ({len(tpls)} bảng): tiêu đề lấy từ mẫu, "
-                    f"tự sửa **{nfix} ô** theo mẫu (tên phương tiện, giờ/km, số). Chỗ nào vô lý (vd. dòng Cộng ≠ tổng các dòng) "
-                    "được hỏi lại bên dưới. Sửa xong bấm **💾 Ghi nhớ** để tháng sau máy làm đúng hơn.")
+                    f"tự sửa **{nfix} ô** theo mẫu (tên phương tiện, giờ/km, số). Máy suy luận bằng các dòng Cộng/Tổng cộng và thứ tự danh sách phương tiện; "
+                    "chỉ hỏi lại số còn nghi vấn bên dưới. Sửa xong bấm **💾 Ghi nhớ** để tháng sau máy làm đúng hơn.")
+        inf = [(r["page"], v) for r in results for it in r["items"] if it["type"] == "table" for v in it.get("inferred", [])]
+        if inf:
+            with st.expander(f"🧮 Máy tự suy ra {len(inf)} ô tổng đọc trống (từ tổng các dòng) – bấm để xem"):
+                for pg, v in inf:
+                    st.caption(f"Trang {pg}, hàng {v['r'] + 1}, cột {v['c'] + 1}: điền **{v['value']}** – {v['why']}. "
+                               "Sai thì sửa trực tiếp trong bảng.")
         # ---- Hỏi lại: các chỗ máy đọc chưa chắc chắn, kèm ảnh gốc để đối chiếu nhanh
-        n_rev = sum(1 for r in results for it in r["items"]
-                    if (it["type"] == "text" and it.get("crop")) or (it["type"] == "table" and it.get("review")))
+        def _cnt(it):  # số ô/dòng cần xem trong một mục (đếm theo ô, không đếm theo bảng)
+            return len(it.get("review") or []) if it["type"] == "table" else (1 if it["type"] == "text" and it.get("crop") else 0)
+        n_rev = sum(_cnt(it) for r in results for it in r["items"])
         only = False
         if n_rev:
-            st.warning(f"⚠ Có **{n_rev} chỗ** máy đọc chưa chắc chắn. Ảnh gốc hiện ngay trên từng chỗ; bạn chỉ cần "
-                       "đối chiếu và sửa những chỗ này, phần còn lại máy đã đọc với độ tin cậy cao.")
+            rs = results[0].get("reason") or {}
+            st.warning(f"⚠ Còn **{n_rev} chỗ** cần bạn xem sau khi máy đã suy luận"
+                       + (f" (máy tự xác nhận {rs['confirmed']} ô nhờ các dòng Cộng/Tổng cộng khớp)" if rs.get("confirmed") else "")
+                       + ". Ảnh gốc hiện ngay trên từng chỗ, kèm lý do và gợi ý số nếu có; phần còn lại máy đã hiểu đúng.")
             only = st.checkbox("Chỉ hiện chỗ chưa chắc chắn (bỏ tích để xem toàn bộ nội dung)", value=True, key="only_rev")
         else:
             st.success("Không có chỗ nào đáng ngờ: mọi dòng/ô đều đọc với độ tin cậy cao.")
-        tabs = st.tabs([f"Trang {r['page']}" + (f" ⚠{sum(1 for it in r['items'] if it.get('crop') or it.get('review'))}"
-                                                 if any(it.get('crop') or it.get('review') for it in r['items']) else "")
+        tabs = st.tabs([f"Trang {r['page']}" + (f" ⚠{sum(_cnt(it) for it in r['items'])}"
+                                                 if sum(_cnt(it) for it in r['items']) else "")
                         for r in results])
         for tab, r in zip(tabs, results):
             with tab:
@@ -182,8 +191,12 @@ def pdf_side():
                                 else:
                                     ca.caption(f"⚠ Hàng {rv['r'] + 1}, cột {rv['c'] + 1} – {why}")
                                 cur = it["cells"][rv["r"]][rv["c"]]
-                                new = cb.text_input("ô", cur, key=f"rc{r['page']}_{k}_{rv['r']}_{rv['c']}",
-                                                    label_visibility="collapsed")
+                                kk = f"rc{r['page']}_{k}_{rv['r']}_{rv['c']}"
+                                if rv.get("suggest") is not None:  # máy suy luận ra số cụ thể: một nút dùng gợi ý
+                                    cb.caption(f"💡 Gợi ý: **{rv['suggest'] or 'để trống'}** (hiện: {cur or 'trống'})")
+                                    if cb.button(f"Dùng gợi ý {rv['suggest'] or 'trống'}", key="b" + kk):
+                                        st.session_state[kk] = rv["suggest"]
+                                new = cb.text_input("ô", cur, key=kk, label_visibility="collapsed")
                                 if new != cur:
                                     it["cells"][rv["r"]][rv["c"]] = new
                             continue

@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-04 (tối) – Suy luận và hỏi lại đúng chỗ (R40–R42)
+- Thêm: gióng dòng theo vị trí (dòng Cộng/nhãn nhóm bị OCR thành chữ rác vẫn nhận đúng); tên phương tiện đã định vị theo trình tự thì không hỏi lại.
+- Thêm: suy luận cộng hai chiều (Cộng = Σ dòng nhóm; Tổng cộng = Σ Cộng; cột 3+4 gộp): ô tổng trống thì tự điền kèm ghi chú "máy suy ra"; ô lệch thì dùng Tổng cộng làm chứng (chỉ khi thấy đủ nhóm), gợi ý số cụ thể, không tự sửa.
+- Sửa: giao diện đếm số chỗ cần xem theo ô (trước đây đếm theo bảng/dòng), có nút "Dùng gợi ý", danh sách ô máy suy ra.
+- T10 (9 trang): số chỗ cần hỏi 269 → 157 (phần 1: 195 → 83; phần 2 chưa có mẫu, giữ nguyên 74). 37/37 kiểm tra hồi quy đạt.
+- Ảnh hưởng: `crosscheck` trả dict thay vì số; cờ "ô Cộng lệch" nay có nhiều ô hơn nhưng kèm gợi ý.
+
 ## 2026-12-04 (chiều) – Nhận mẫu tương đương khác hãng phân phối (R39)
 **Nguồn:** dự thảo biểu mẫu BM 01.01 mới (11/2026) đổi tên cột: Mỡ V220 0/V220 3 → EPL0/EPL3 (cùng loại mỡ, khác hãng phân phối), "Số km" → "Giờ máy", "PTTB, CCXD"; bề rộng cột lệch tới 7,5% so với bản T10 nên mẫu T10 không nhận ra.
 **Thêm:** `templates/kh_bao_duong_thang_bm2026.json` (biến thể: `base` + `header_over` + `col_frac` riêng); `template_utils.load_templates` gộp biến thể từ mẫu gốc, dùng chung id → chung danh sách 139 phương tiện và bộ nhớ ghi nhớ. `match_cells` chọn biến thể có nhiều ô tiêu đề trùng nhất.
