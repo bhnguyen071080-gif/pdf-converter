@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 2026-12-06 (sáng) – Sửa Stt bị mất số 0 trong Excel (R48)
+- `pdf_to_excel._write_table`: cột tiêu đề Stt/TT có giá trị phân cấp (có dấu chấm) giữ dạng chữ; trước đây 3.10 bị ghi thành số 3.1, 4.40 thành 4.4 (trùng Stt, ứng dụng nhập liệu có thể từ chối).
+- Ảnh hưởng: chỉ PDF → Excel; cột số khác và Stt đơn (1, 2, 3) không đổi. Thêm bài hồi quy; 42/42 đạt.
+
 ## 2026-12-06 (sáng) – Xuất rà soát dự thảo (R47)
 - Tạo `Ra_soat_du_thao_CHP_DVKT.docx` (không thuộc mã ứng dụng, giao riêng cho người dùng): rà soát lại từ đầu hai dự thảo, có mức ưu tiên.
 

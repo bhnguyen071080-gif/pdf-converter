@@ -645,6 +645,7 @@ def convert_pdf(pdf_bytes: bytes, pages: list[int] | None = None, progress=None,
 # ---------------------------------------------------------------- kiểu dữ liệu: số, ngày
 _NUM = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+(,\d+)?$|^-?\d+\.\d+$")
 _DATE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+_STT_HEAD = re.compile(r"^(s\.?\s?t\.?\s?t|t\.?\s?t|số thứ tự)\.?$")  # tiêu đề cột số thứ tự
 
 def parse_number(s: str):
     s = s.strip()
@@ -680,7 +681,10 @@ def _write_table(ws, row0: int, item: dict, col_off: int = 0) -> int:
     # cột nào toàn số/ngày (không tính dòng tiêu đề) -> ghi dạng số/ngày
     col_kind = {}
     for c in range(nc):
+        head = " ".join(cells[r][c] for r in range(hdr)).strip().lower()
         vals = [cells[r][c].strip() for r in range(hdr, nr) if cells[r][c].strip()]
+        if _STT_HEAD.match(head) and any("." in v for v in vals):
+            continue  # cột số thứ tự phân cấp (1.1, 3.10…) giữ dạng chữ: ghi số sẽ biến 3.10 thành 3.1
         if len(vals) >= 3 and sum(parse_number(v) is not None for v in vals) / len(vals) >= 0.8:
             col_kind[c] = "num"  # ô nào không phải số (do OCR sai) vẫn giữ nguyên dạng chữ để người dùng sửa
         elif vals and all(parse_date(v) for v in vals):
