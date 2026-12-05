@@ -103,6 +103,13 @@ Xung đột với phần đã làm: có – thay quy tắc đánh dấu của R3
 | R41 | Suy luận bằng ràng buộc cộng hai chiều: số đã được Cộng/Tổng cộng xác nhận thì không hỏi lại; ô Cộng/Tổng cộng đọc TRỐNG mà các dòng có số thì máy tự điền (ghi chú 'máy suy ra', xem được trong danh sách); ô đã có số mà lệch thì dùng Tổng cộng làm chứng (chỉ khi đủ mọi nhóm) để xác định ô Cộng hay ô dòng sai và đưa gợi ý số kèm lý do, không tự sửa | Đạt (kiểm thử tổng hợp + T10); độ đúng của gợi ý trên bản scan thật chưa đo |
 | R42 | Chỉ hỏi lại số còn nghi vấn sau suy luận, kèm ảnh gốc và gợi ý (nút dùng gợi ý); đếm theo ô cần xem, không đếm theo bảng | Đạt (giao diện chưa thử online) |
 
+## Bổ sung 5/12/2026 – Vào app nhanh (R43)
+Nguồn: người dùng phản ánh "chỉ vào hệ thống mà lâu quá". Nguyên nhân: Streamlit Community Cloud cho app ngủ sau 12 giờ không có người dùng; vào lại phải đánh thức (≈ 6 phút).
+Xung đột với phần đã làm: không (chỉ thêm tác vụ nền ngoài app).
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R43 | Vào app không phải chờ đánh thức: tác vụ GitHub Actions (miễn phí, `.github/workflows/keepalive.yml`) mở app mỗi 5 giờ, tự bấm nút đánh thức nếu đang ngủ | Làm 5/12 |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.
