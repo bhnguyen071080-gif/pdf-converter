@@ -133,6 +133,13 @@ Xung đột với phần đã làm: không; R10 (số liệu dạng số) vẫn 
 |---|---|---|
 | R48 | Cột Stt phân cấp (1.1, 3.10…) giữ đúng dạng chữ khi xuất Excel | Đạt (6/12): T10 xuất lại đủ 3.10, 3.20, 4.10…4.50, 5.10; hồi quy 42/42 |
 
+## Bổ sung 6/12/2026 (sáng) – Nâng cấp nhận diện bảng scan kế hoạch BD (R49)
+Nguồn: người dùng yêu cầu "nâng cấp khả năng nhận diện" trước khi thử file tháng 11 (6/12). Đo trên T10 (9 trang scan).
+Xung đột với phần đã làm: không; R45 (giờ/km) giữ nguyên, hồi quy 44/44.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R49 | Dòng Cộng/Tổng cộng đọc đúng cột và đúng số; ô số của mẫu kế hoạch BD ghi dạng số | Đạt (6/12): ô Cộng khớp tổng các dòng 193/220 → 216/220; chỗ app hỏi lại 84 → 50; giờ/km 108 → 110/113. Nguyên nhân: (1) dòng nền xám mất nét dọc → ô gộp giả, số rơi sang cột trái; (2) bước xóa mực màu xóa nhầm nét số in đậm ám xanh (140 → 110). 4 ô Cộng còn lệch do đọc sai ô dòng phương tiện, app đã gợi ý/hỏi lại. 139 phương tiện đủ (K33, 15C-059.54 bản gốc không có Stt) |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 chưa thử file font cũ thật (TCVN3 chữ hoa có dấu chưa hỗ trợ); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

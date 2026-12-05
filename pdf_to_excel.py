@@ -211,6 +211,8 @@ def _ocr_kind(lang: str, crop, kind: str):
         t, cf = _ocr_cell_conf(crop)
         return t, cf, ink
     extra = f"-c tessedit_char_whitelist={_WL[kind]}"
+    if kind == "count":  # phóng 1,5 lần: số in đậm/ô thấp đọc đúng hơn (380 không còn ra 330) (R49)
+        crop = cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
     t, cf = ou.ocr_text_conf(crop, psm=7, extra=extra)
     if not t.strip():
         t, cf = ou.ocr_text_conf(crop, psm=10, extra=extra)
@@ -255,6 +257,20 @@ def _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, poo
                         continue
                     new_spans.append((r, c, 1, 1))
                     todo.append((r, c, (xs[c], ys[r], xs[c + 1], ys[r + 1]), tu.col_kind(c)))
+                continue
+            if kinds[r] in ("total", "grand"):
+                # dòng Cộng/Tổng cộng tô nền xám: nét dọc mờ nên lưới dò ra ô gộp giả (I:K…) và số rơi sang cột trái.
+                # Dựng lại ô theo mẫu: chỉ Cấp I (cột 3+4) gộp, mỗi cột còn lại đọc riêng (R49)
+                for r0, c0, rs, cs in by_row.get(r, []):
+                    if c0 < 3 and cells[r][c0].strip() and not new_cells[r][1]:
+                        new_cells[r][1] = cells[r][c0]
+                for c in range(nc):
+                    if c == 4:
+                        continue
+                    cs = 2 if c == 3 else 1
+                    new_spans.append((r, c, 1, cs))
+                    if c >= 3:
+                        todo.append((r, c, (xs[c], ys[r], xs[c + cs], ys[r + 1]), "count"))
                 continue
             covered = set()
             for r0, c0, rs, cs in by_row.get(r, []):
@@ -685,7 +701,8 @@ def _write_table(ws, row0: int, item: dict, col_off: int = 0) -> int:
         vals = [cells[r][c].strip() for r in range(hdr, nr) if cells[r][c].strip()]
         if _STT_HEAD.match(head) and any("." in v for v in vals):
             continue  # cột số thứ tự phân cấp (1.1, 3.10…) giữ dạng chữ: ghi số sẽ biến 3.10 thành 3.1
-        if len(vals) >= 3 and sum(parse_number(v) is not None for v in vals) / len(vals) >= 0.8:
+        tpl_num = (item.get("tpl") or {}).get("part") == 1 and c >= 3  # mẫu kế hoạch BD: từ cột Cấp BD trở đi luôn là số (R49)
+        if tpl_num or len(vals) >= 3 and sum(parse_number(v) is not None for v in vals) / len(vals) >= 0.8:
             col_kind[c] = "num"  # ô nào không phải số (do OCR sai) vẫn giữ nguyên dạng chữ để người dùng sửa
         elif vals and all(parse_date(v) for v in vals):
             col_kind[c] = "date"

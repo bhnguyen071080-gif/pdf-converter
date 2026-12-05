@@ -115,7 +115,9 @@ def remove_color_marks(img: np.ndarray) -> np.ndarray:
     # (bão hòa 55–85) -> chỉ xóa khi tạo thành MẢNG LỚN (rộng, cao ≥ 25 điểm). Chữ in đen/đường kẻ trên bản scan JPEG cũng ám màu
     # nhẹ ở vô số điểm nhỏ lẻ: nếu xóa hết thì chữ số bị thủng lỗ (T10 trang 2, 4: ~11.700 điểm chữ bị xóa nhầm, giờ/km đọc sai)
     s_, v_ = hsv[:, :, 1], hsv[:, :, 2]
-    strong = (((s_ > 85) & (v_ > 40)) | ((s_ > 55) & (v_ > 110))).astype(np.uint8) * 255
+    # điểm tối (V ≤ 90) ám xanh là chữ in đậm đen trên nền xám (dòng Cộng) bị JPEG làm lệch màu: không coi là mực màu mạnh,
+    # nếu không số in đậm bị thủng (140 -> 110, 30 -> 32). Chữ ký tối màu vẫn bị xóa nhờ luật mảng lớn bên dưới (R49)
+    strong = (((s_ > 85) & (v_ > 90)) | ((s_ > 55) & (v_ > 110))).astype(np.uint8) * 255
     weak = cv2.dilate(((s_ > 55) & (v_ > 40)).astype(np.uint8) * 255, np.ones((5, 5), np.uint8))
     n, lab, st, _ = cv2.connectedComponentsWithStats(weak, connectivity=8)
     big = np.zeros(n, np.uint8)
