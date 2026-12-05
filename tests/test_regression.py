@@ -793,3 +793,26 @@ def test_xlsx_stt_phan_cap_giu_chu():
     ws = openpyxl.load_workbook(io.BytesIO(data)).active
     assert [ws.cell(r, 1).value for r in range(2, 6)] == ["1.1", "3.10", "3.20", "4.40"]
     assert ws["C3"].value == 10 and isinstance(ws["C3"].value, int)  # cột số vẫn là số
+
+
+def test_color_mask_keeps_dark_bold_digits_on_grey_row():
+    """Số in đậm trên dòng Cộng nền xám: điểm tối ám xanh (V ≤ 90) không bị coi là mực màu (R49: 140 -> 110)."""
+    import numpy as np
+    import ocr_utils as ou
+    img = np.full((100, 200, 3), 215, np.uint8)      # nền xám dòng Cộng
+    img[30:60, 40:46] = (62, 40, 30)                 # nét số đậm, tối, ám xanh (bão hòa > 85, V ≈ 62)
+    img[30:33, 50:60] = (230, 120, 40)               # vệt bút bi xanh sáng nhỏ: vẫn xóa
+    out = ou.remove_color_marks(img)
+    assert (out[30:60, 40:46] < 120).all()           # nét số còn nguyên
+    assert (out[30:33, 50:60] == 255).all()
+
+
+def test_xlsx_template_numbers_are_numbers():
+    """Bảng kế hoạch BD theo mẫu: ô số lẻ loi (380, 340) ghi dạng số, '?' giữ dạng chữ (R49)."""
+    hdr = [["Stt", "Phương tiện", "Giờ", "Theo giờ", "Theo tháng", "II", "Dầu hộp số"]] * 2
+    item = {"type": "table", "y": 0, "x": 0, "x_edges": [], "spans": [], "header_rows": 2, "tpl": {"part": 1},
+            "cells": hdr + [["1.4", "Tukan 10", "1.756 / 175", "", "", "1", "380"], ["", "Cộng", "", "", "", "?", "380"]]}
+    data = pe.build_workbook([{"page": 1, "method": "ocr", "angle": 0, "width": 2480, "items": [item]}])
+    ws = openpyxl.load_workbook(io.BytesIO(data)).active
+    assert ws["G3"].value == 380 and ws["F3"].value == 1 and ws["G4"].value == 380
+    assert ws["F4"].value == "?" and ws["C3"].value == "1.756 / 175"

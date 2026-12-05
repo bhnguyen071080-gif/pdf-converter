@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-06 (sáng) – Nâng cấp nhận diện dòng Cộng, số in đậm (R49)
+- `pdf_to_excel._template_table`: dòng Cộng/Tổng cộng dựng ô theo mẫu (chỉ Cấp I gộp), không theo lưới dò được (nền xám mất nét dọc → ô gộp giả I:K, số 60 rơi sang cột diesel).
+- `ocr_utils.remove_color_marks`: điểm tối (V ≤ 90) ám xanh không còn bị coi là mực màu mạnh → số in đậm không thủng (140 → 110, 30 → 32 hết).
+- `pdf_to_excel._ocr_kind`: ô số phóng 1,5 lần trước khi đọc (380 → 330 hết).
+- `pdf_to_excel._write_table`: bảng mẫu kế hoạch BD, cột từ Cấp BD trở đi luôn ghi dạng số (trước đây 380, 340 bị lưu dạng chữ).
+- Đo trên T10: ô Cộng khớp 193/220 → 216/220; chỗ hỏi lại 84 → 50; giờ/km 108 → 110/113; thời gian ~30 giây (không đổi). Hồi quy 44/44 (thêm 2 bài).
+
 ## 2026-12-06 (sáng) – Sửa Stt bị mất số 0 trong Excel (R48)
 - `pdf_to_excel._write_table`: cột tiêu đề Stt/TT có giá trị phân cấp (có dấu chấm) giữ dạng chữ; trước đây 3.10 bị ghi thành số 3.1, 4.40 thành 4.4 (trùng Stt, ứng dụng nhập liệu có thể từ chối).
 - Ảnh hưởng: chỉ PDF → Excel; cột số khác và Stt đơn (1, 2, 3) không đổi. Thêm bài hồi quy; 42/42 đạt.
