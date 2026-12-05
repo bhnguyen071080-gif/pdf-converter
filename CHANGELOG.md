@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 2026-12-06 (đêm) – Sửa gốc lỗi đọc giờ/km (R45)
+- Sửa `ocr_utils.remove_color_marks`: mực ám màu nhẹ (bão hòa 55–85) chỉ bị xóa khi tạo thành mảng lớn (chữ ký); dấu đỏ/mực đậm vẫn xóa như cũ. Trước đây chữ in đen ám màu nhẹ bị xóa lẻ tẻ làm chữ số thủng lỗ.
+- Kết quả T10 (bộ chuẩn 113 ô giờ/km đối chiếu ảnh gốc): 74% → 95,6% đúng; số chỗ cần hỏi 159 → 119; hết 2 vùng "chữ ký" nhận nhầm từ chữ in; chữ ký + con dấu thật ở trang 1, 4, 9 vẫn nhận như cũ. Hồi quy 38/38 đạt (thêm bài kiểm mặt nạ màu). Tốc độ 9 trang: 54 giây.
+
 ## 2026-12-06 (đêm) – Dọn dẹp
 - Bỏ 3 hàm không còn ai gọi: `pdf_to_excel._ocr_cell`, `template_utils.classify_row`, `template_utils.match_rows`. Không đổi chức năng; hồi quy 37/37 đạt.
 - README: thêm mục giữ app luôn thức (R43).

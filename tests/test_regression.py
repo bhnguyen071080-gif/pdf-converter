@@ -723,3 +723,18 @@ def test_reason_empty_total_filled_not_asked():
     st = tu.crosscheck([{"items": [it]}])
     assert it["cells"][4][11] == "49" and it["cells"][5][11] == "49"
     assert st["inferred"] == 2 and not it["review"] and len(it["inferred"]) == 2
+
+
+def test_color_mask_keeps_tinted_text_erases_signature():
+    """Chữ in ám màu nhẹ (JPEG) không bị xóa thủng; mảng bút bi lớn và dấu đỏ vẫn bị xóa (R45)."""
+    import numpy as np
+    import ocr_utils as ou
+    img = np.full((200, 400, 3), 255, np.uint8)
+    img[20:50, 10:20] = (70, 62, 55)                 # nét chữ đen ám màu nhẹ (bão hòa ≈ 55–65), nhỏ lẻ
+    img[30:33, 12:15] = (80, 68, 58)                 # vài điểm ám màu hơi đậm hơn nhưng nhỏ lẻ
+    img[100:160, 100:180] = (110, 98, 85)            # mảng chữ ký bút bi xanh-đen (lớn, ám màu nhẹ)
+    img[20:80, 300:380] = (60, 60, 230)              # dấu đỏ
+    out = ou.remove_color_marks(img)
+    assert (out[20:50, 10:20] < 200).all()           # chữ còn nguyên
+    assert (out[100:160, 100:180] == 255).all()      # chữ ký bị xóa khỏi ảnh OCR
+    assert (out[20:80, 300:380] == 255).all()        # dấu đỏ bị xóa

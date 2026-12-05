@@ -107,8 +107,16 @@ def remove_color_marks(img: np.ndarray) -> np.ndarray:
     """Xóa mực màu (con dấu đỏ, chữ ký bút bi xanh) khỏi ảnh dùng cho OCR để không sinh chữ rác.
     Con dấu/chữ ký được giữ riêng dưới dạng ảnh (mark_utils)."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    mask = ((hsv[:, :, 1] > 55) & (hsv[:, :, 2] > 40)).astype(np.uint8) * 255
-    mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))
+    # Mực màu thật: (1) dấu đỏ/bút bi xanh đậm có độ bão hòa cao -> xóa hết; (2) chữ ký bút bi xanh-đen chỉ ám màu nhẹ
+    # (bão hòa 55–85) -> chỉ xóa khi tạo thành MẢNG LỚN (rộng, cao ≥ 25 điểm). Chữ in đen/đường kẻ trên bản scan JPEG cũng ám màu
+    # nhẹ ở vô số điểm nhỏ lẻ: nếu xóa hết thì chữ số bị thủng lỗ (T10 trang 2, 4: ~11.700 điểm chữ bị xóa nhầm, giờ/km đọc sai)
+    s_, v_ = hsv[:, :, 1], hsv[:, :, 2]
+    strong = (((s_ > 85) & (v_ > 40)) | ((s_ > 55) & (v_ > 110))).astype(np.uint8) * 255
+    weak = cv2.dilate(((s_ > 55) & (v_ > 40)).astype(np.uint8) * 255, np.ones((5, 5), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(weak, connectivity=8)
+    big = np.zeros(n, np.uint8)
+    big[1:] = ((np.minimum(st[1:, 2], st[1:, 3]) >= 25) & (np.maximum(st[1:, 2], st[1:, 3]) >= 45)).astype(np.uint8)
+    mask = np.maximum(cv2.dilate(strong, np.ones((5, 5), np.uint8)), big[lab] * 255)
     out = img.copy()
     out[mask > 0] = 255
     return out

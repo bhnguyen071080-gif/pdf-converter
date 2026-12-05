@@ -117,6 +117,15 @@ Xung đột với phần đã làm: không; ràng buộc: kết quả không ké
 |---|---|---|
 | R44 | Rút ngắn thời gian PDF scan → Excel/Word mà kết quả không kém đi (so với ảnh gốc), mọi bài hồi quy đạt | Đạt (6/12): T10 9 trang 108,8 → 59,1 giây (máy 2 nhân, nhanh gấp 1,84); tổng kiểm tra hồi quy 98 → 35 giây. 23 ô giờ/km khác nhau đối chiếu ảnh: bản mới đúng hơn 6, kém hơn 4, còn lại cả hai cùng sai; số chỗ cần hỏi 155 → 159, giờ/km đúng định dạng 96/136 không đổi. Còn lại: đọc giờ/km vẫn sai nhiều (cả hai bản), chưa tăng tốc phần OCR từng ô |
 
+## Bổ sung 6/12/2026 – Việc dở dang (R45–R47)
+Nguồn: người dùng giao "chủ động làm hết công việc đang dang dở" (6/12). Gồm: cải thiện đọc cột giờ/km (sai nhiều nhất ở T10), mẫu cho phần 2 của T10 (bảng vật tư, trang 7–9), font cũ (R4), xuất bản rà soát dự thảo.
+Xung đột với phần đã làm: không dự kiến; mọi thay đổi phải qua hồi quy và đối chiếu ảnh gốc.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R45 | Cột giờ/km (dạng "xx.xxx / n") đọc đúng hơn bản 5/12, đo trên bộ ô đã đối chiếu ảnh gốc; ô chưa chắc thì hỏi lại kèm ảnh | Đạt (6/12): bộ chuẩn 113 ô giờ/km của T10 trang 2–5 (đối chiếu ảnh): đúng 74% → 95,6% (trang 2: 40% → 85%). Nguyên nhân gốc: bước xóa mực màu xóa nhầm ~11.700 điểm chữ đen ám màu ở trang 2, 4 → chữ số thủng lỗ. Còn 5/113 ô sai. Số chỗ cần hỏi 159 → 119; giờ/km đúng định dạng 103/113 → 115/136; 2 vùng 'chữ ký' ở trang 2, 6 trước đây thật ra là chữ in (nhận nhầm), nay hết |
+| R46 | Nhận mẫu phần 2 của T10 (trang 7–9: bảng vật tư/phụ tùng): tiêu đề, cột, dòng theo mẫu; giảm số chỗ phải hỏi lại | Làm 6/12 |
+| R47 | Xuất bản rà soát dự thảo Quy định phối hợp CHP–DVKT và Biểu mẫu 11/2026 ra tài liệu Word | Làm 6/12 |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.
