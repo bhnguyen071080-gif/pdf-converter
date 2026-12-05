@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-06 (sáng) – Font tiếng Việt cũ (R4)
+- Thêm `font_utils.py`: nhận diện font VNI/TCVN3/VnTime theo tên; đổi VNI và TCVN3 (chữ thường) sang Unicode; `fix_docx` đổi chữ trong Word dùng font cũ và đặt Times New Roman.
+- `ocr_utils.page_has_text_layer`: trang PDF dùng font cũ không dùng lớp chữ (sẽ sai dấu) mà chuyển sang OCR vie+eng.
+- `office_to_pdf.convert_to_pdf`: .docx font cũ được đổi Unicode trước khi LibreOffice xuất PDF.
+- Hồi quy 41/41 đạt (thêm 2 bài). Chưa thử trên file font cũ thật.
+
 ## 2026-12-06 (sáng) – Phần 2 của T10 (R46)
 - Sửa `template_utils.is_part1`: phân biệt phần 1 / phần 2 theo tỉ lệ dòng, trang 8 hết bị nhận nhầm là phần 1 (do Stt đọc sai).
 - Thêm `part2_names` vào `templates/kh_bao_duong_thang.json` và `_fix_part2_names`: Stt + tên phương tiện phần 2 gióng theo danh sách đã biết (chỉ áp khi giống ≥ 0,5), bỏ cờ hỏi ở 2 cột đó. Đối chiếu ảnh gốc 20/20 đúng.

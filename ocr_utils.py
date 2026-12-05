@@ -80,7 +80,11 @@ for _p in (r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program Files (
 
 # ---------- Nhận biết loại PDF (R7) ----------
 def page_has_text_layer(page: "pymupdf.Page", min_chars: int = 30) -> bool:
-    """True nếu trang có lớp chữ thật (trích trực tiếp được)."""
+    """True nếu trang có lớp chữ thật (trích trực tiếp được).
+    Trang dùng font tiếng Việt cũ (VNI/TCVN3/VnTime) có lớp chữ là mã cũ, trích ra sẽ sai dấu → coi như không có, dùng OCR (R4)."""
+    import font_utils
+    if font_utils.legacy_fonts(page):
+        return False
     return len(page.get_text("text").strip()) >= min_chars
 
 

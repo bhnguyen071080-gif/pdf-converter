@@ -751,3 +751,34 @@ def test_part2_names_from_known_list():
     n = tu._fix_part2_names(it, t["part2_names"])
     assert [row[:2] for row in cells[2:]] == [["3", "Forklift 3.5-5 T"], ["4", "Forklift 10T, E78"], ["5", "Forklift 30T"], ["6", "RTG"]]
     assert n == 4 and not it["review"] and cells[2][2] == "P550880"
+
+
+def test_font_cu_doi_unicode():
+    """R4: VNI/TCVN3 → Unicode đúng dấu; nhận diện tên font cũ; trang font cũ không dùng lớp chữ."""
+    import font_utils as fu
+    assert fu.convert("Phieáu lónh vaät tö – Ñaëng Thò Höông – Quyeát ñònh soá 12/QÑ-TV", "vni") == \
+        "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV"
+    assert fu.convert("hép møt tÕt", "tcvn3") == "hộp mứt tết"
+    assert fu.convert("Xin chaøo theá giôùi", "vni") == "Xin chào thế giới"
+    # mọi chữ Việt có bảng VNI duy nhất, đổi qua lại không mất
+    for u, v in fu.VNI_FROM_UNI.items():
+        assert fu.convert(v, "vni") == u
+    assert fu.classify_font("ABCDEF+VNI-Times") == "vni"
+    assert fu.classify_font(".VnTime") == "tcvn3"
+    assert fu.classify_font(".VnTimeH") == "tcvn3_upper"
+    assert fu.classify_font("TimesNewRoman") is None and fu.classify_font("Arial-BoldMT") is None
+
+
+def test_fix_docx_font_cu():
+    import io
+    import font_utils as fu
+    from docx import Document
+    d = Document()
+    r = d.add_paragraph().add_run("Phieáu lónh vaät tö")
+    r.font.name = "VNI-Times"
+    r2 = d.add_paragraph().add_run("Quyết định")
+    r2.font.name = "Times New Roman"
+    b = io.BytesIO(); d.save(b)
+    out, n = fu.fix_docx(b.getvalue())
+    t = [p.text for p in Document(io.BytesIO(out)).paragraphs]
+    assert n == 1 and t == ["Phiếu lĩnh vật tư", "Quyết định"]

@@ -58,6 +58,12 @@ def convert_to_pdf(data: bytes, file_name: str, timeout: int = 180) -> bytes:
         raise RuntimeError("Chưa cài LibreOffice (xem README: cài LibreOffice trên Windows, "
                            "hoặc thêm 'libreoffice' vào packages.txt khi chạy online).")
     ext = Path(file_name).suffix.lower() or ".docx"
+    if ext == ".docx":  # Word nguồn dùng font cũ (VNI/TCVN3) → đổi sang Unicode trước khi xuất PDF (R4)
+        try:
+            import font_utils
+            data, _ = font_utils.fix_docx(data)
+        except Exception:
+            pass  # lỗi đọc file thì để LibreOffice tự xử lý như cũ
     with tempfile.TemporaryDirectory(prefix="o2p_") as tmp:
         tmp_p = Path(tmp)
         src = tmp_p / f"in{ext}"  # tên cố định ASCII, tránh lỗi ký tự lạ trong đường dẫn

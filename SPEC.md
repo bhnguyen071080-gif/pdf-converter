@@ -8,7 +8,7 @@ Nguồn chuẩn duy nhất. Trạng thái: Đạt / Chưa làm / Hỏng (cập n
 | R1 | Chỉ dùng công cụ miễn phí/mã nguồn mở | Đạt |
 | R2 | Tiếng Việt Unicode đúng dấu ở mọi chiều chuyển đổi | Đạt (đã kiểm: trích lớp chữ, xuất xlsx); OCR còn lỗi dấu lẻ → sửa tay ở bước xem trước |
 | R3 | PDF tạo ra nhúng font TTF tiếng Việt (DejaVu Sans/Noto Sans/Be Vietnam Pro) | Đạt cho Word/Excel → PDF (LibreOffice nhúng Liberation/DejaVu, app báo font đã nhúng chưa); PDF tách trang là bản sao, giữ nguyên font gốc |
-| R4 | Phát hiện font cũ VnTime/VNI/TCVN3 và đổi sang Unicode | Chưa làm |
+| R4 | Phát hiện font cũ VnTime/VNI/TCVN3 và đổi sang Unicode | Đạt một phần (6/12): `font_utils.py` đổi VNI (hoa+thường, đối chiếu bảng MIT 130/134 chữ, 4 chữ lệch là lỗi của bảng đó) và TCVN3 chữ thường (74/74); Word (.docx) font cũ được đổi trước khi xuất PDF; PDF trang dùng font cũ chuyển sang OCR. Chưa hỗ trợ: TCVN3 chữ hoa có dấu (font .VnTimeH…), VPS/VISCII → không đoán, dùng OCR. Chưa thử trên file thật (chưa có mẫu font cũ) |
 | R5 | OCR Tesseract `vie+eng`; tiền xử lý: xoay thẳng, khử nghiêng, đen trắng, 300 DPI | Đạt một phần (khử nghiêng nhỏ ±5°; chưa tự xoay trang ngược 90°/180°) |
 | R6 | Luôn có bước "Xem trước kết quả" trước khi tải | Đạt (PDF→Excel/Word, Word/Excel→PDF, tách trang, dịch tài liệu) |
 | R7 | Tự nhận biết PDF có lớp chữ hay PDF scan, và báo cho người dùng | Đạt |
