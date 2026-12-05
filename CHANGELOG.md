@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## 2026-12-06 (sáng) – Xuất rà soát dự thảo (R47)
+- Tạo `Ra_soat_du_thao_CHP_DVKT.docx` (không thuộc mã ứng dụng, giao riêng cho người dùng): rà soát lại từ đầu hai dự thảo, có mức ưu tiên.
+
 ## 2026-12-06 (sáng) – Font tiếng Việt cũ (R4)
 - Thêm `font_utils.py`: nhận diện font VNI/TCVN3/VnTime theo tên; đổi VNI và TCVN3 (chữ thường) sang Unicode; `fix_docx` đổi chữ trong Word dùng font cũ và đặt Times New Roman.
 - `ocr_utils.page_has_text_layer`: trang PDF dùng font cũ không dùng lớp chữ (sẽ sai dấu) mà chuyển sang OCR vie+eng.
