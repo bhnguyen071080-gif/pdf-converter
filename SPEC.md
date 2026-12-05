@@ -110,6 +110,13 @@ Xung đột với phần đã làm: không (chỉ thêm tác vụ nền ngoài a
 |---|---|---|
 | R43 | Vào app không phải chờ đánh thức: tác vụ GitHub Actions (miễn phí, `.github/workflows/keepalive.yml`) mở app mỗi 5 giờ, tự bấm nút đánh thức nếu đang ngủ | Đạt một phần (5/12): chạy tay trên GitHub thành công, app lên sau 11 giây; chạy tự động theo giờ và việc app không còn ngủ cần theo dõi vài ngày. Hạn chế: GitHub tự tắt lịch nếu kho 60 ngày không có thay đổi; giờ chạy có thể trễ |
 
+## Bổ sung 5/12/2026 (tối) – Tăng tốc chuyển đổi scan, giữ nguyên độ chính xác (R44)
+Nguồn: người dùng yêu cầu "tăng tốc nhanh nhất có thể, nhưng vẫn theo định hướng cũ, rõ ràng chính xác". Đo thực tế (T10, 1 trang scan): tiền xử lý ảnh chiếm hơn một nửa thời gian (dò góc nghiêng 9 giây, khử nhiễu 3 giây), OCR chỉ vài giây.
+Xung đột với phần đã làm: không; ràng buộc: kết quả không kém đi so với bản trước (đối chiếu với ảnh gốc) và toàn bộ hồi quy đạt. Ghi chú: đặt mục tiêu 'giống ≥ 99% ô' là không thực tế vì OCR chữ nhỏ nhạy với thay đổi rất nhỏ của ảnh; tiêu chí đúng là so với ảnh gốc.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R44 | Rút ngắn thời gian PDF scan → Excel/Word mà kết quả không kém đi (so với ảnh gốc), mọi bài hồi quy đạt | Đạt (6/12): T10 9 trang 108,8 → 59,1 giây (máy 2 nhân, nhanh gấp 1,84); tổng kiểm tra hồi quy 98 → 35 giây. 23 ô giờ/km khác nhau đối chiếu ảnh: bản mới đúng hơn 6, kém hơn 4, còn lại cả hai cùng sai; số chỗ cần hỏi 155 → 159, giờ/km đúng định dạng 96/136 không đổi. Còn lại: đọc giờ/km vẫn sai nhiều (cả hai bản), chưa tăng tốc phần OCR từng ô |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 (font cũ VnTime/VNI/TCVN3); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

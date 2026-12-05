@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-06 – Tăng tốc scan (R44)
+- Sửa `ocr_utils.estimate_skew`: dò góc nghiêng trên ảnh thu nhỏ một nửa (9 → 1,7 giây/trang), góc lệch ≤ 0,1° so với dò ảnh gốc.
+- Sửa `ocr_utils.to_binary`: cửa sổ tìm khử nhiễu 21 → 7 (3,1 → 0,5 giây/trang), nhị phân khác bản cũ 0,11% điểm ảnh.
+- Kết quả đo T10 (9 trang, 2 nhân): 108,8 → 59,1 giây; hồi quy 37/37 đạt (98 → 35 giây). Đối chiếu ảnh gốc: chất lượng đọc ngang bản cũ.
+- Ảnh hưởng: chữ đọc ra khác bản cũ ở 5,6% ô (chủ yếu giờ/km, vốn đọc sai nhiều ở cả hai bản).
+
 ## 2026-12-05 – Vào app nhanh (R43)
 - Thêm: `.github/workflows/keepalive.yml` + `.github/scripts/keepalive.py`: GitHub Actions (miễn phí) mở app mỗi 5 giờ như người dùng thật, bấm nút đánh thức nếu app đang ngủ (Streamlit cho ngủ sau 12 giờ không có người dùng).
 - Thử: chạy tay trên GitHub thành công, app lên sau 11 giây. Không ảnh hưởng mã app.
