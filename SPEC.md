@@ -108,7 +108,7 @@ Nguồn: người dùng phản ánh "chỉ vào hệ thống mà lâu quá". Ngu
 Xung đột với phần đã làm: không (chỉ thêm tác vụ nền ngoài app).
 | Mã | Yêu cầu | Trạng thái |
 |---|---|---|
-| R43 | Vào app không phải chờ đánh thức: tác vụ GitHub Actions (miễn phí, `.github/workflows/keepalive.yml`) mở app mỗi 5 giờ, tự bấm nút đánh thức nếu đang ngủ | Làm 5/12 |
+| R43 | Vào app không phải chờ đánh thức: tác vụ GitHub Actions (miễn phí, `.github/workflows/keepalive.yml`) mở app mỗi 5 giờ, tự bấm nút đánh thức nếu đang ngủ | Đạt một phần (5/12): chạy tay trên GitHub thành công, app lên sau 11 giây; chạy tự động theo giờ và việc app không còn ngủ cần theo dõi vài ngày. Hạn chế: GitHub tự tắt lịch nếu kho 60 ngày không có thay đổi; giờ chạy có thể trễ |
 
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.

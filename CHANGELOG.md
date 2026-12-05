@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 2026-12-05 – Vào app nhanh (R43)
+- Thêm: `.github/workflows/keepalive.yml` + `.github/scripts/keepalive.py`: GitHub Actions (miễn phí) mở app mỗi 5 giờ như người dùng thật, bấm nút đánh thức nếu app đang ngủ (Streamlit cho ngủ sau 12 giờ không có người dùng).
+- Thử: chạy tay trên GitHub thành công, app lên sau 11 giây. Không ảnh hưởng mã app.
+
 ## 2026-12-04 (tối) – Suy luận và hỏi lại đúng chỗ (R40–R42)
 - Thêm: gióng dòng theo vị trí (dòng Cộng/nhãn nhóm bị OCR thành chữ rác vẫn nhận đúng); tên phương tiện đã định vị theo trình tự thì không hỏi lại.
 - Thêm: suy luận cộng hai chiều (Cộng = Σ dòng nhóm; Tổng cộng = Σ Cộng; cột 3+4 gộp): ô tổng trống thì tự điền kèm ghi chú "máy suy ra"; ô lệch thì dùng Tổng cộng làm chứng (chỉ khi thấy đủ nhóm), gợi ý số cụ thể, không tự sửa.
