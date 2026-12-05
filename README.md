@@ -19,6 +19,7 @@ Model tiếng Việt chất lượng cao nằm sẵn trong thư mục `tessdata/
 2. Bấm **uploading an existing file**, kéo toàn bộ nội dung thư mục dự án vào (kể cả `tessdata`, `fonts`, `packages.txt`), bấm **Commit changes**.
 3. Vào https://share.streamlit.io , đăng nhập bằng GitHub, bấm **Create app** → chọn repository `pdf-converter`, nhánh `main`, tệp chính `app.py` → **Deploy**.
 4. Lưu ý: app công khai thì ai có đường dẫn đều dùng được; không đưa tài liệu nhạy cảm lên app công khai.
+5. Giữ app luôn thức: Streamlit cho app ngủ sau 12 giờ không ai dùng (đánh thức mất vài phút). Tệp `.github/workflows/keepalive.yml` làm GitHub tự mở app mỗi 5 giờ. Xem kết quả ở GitHub → tab **Actions** → **keepalive**; bấm **Run workflow** để chạy tay. GitHub tự tắt lịch nếu kho 60 ngày không có thay đổi: vào tab Actions bấm **Enable workflow**.
 
 ## C. Chạy kiểm tra
 `python tests/test_regression.py`

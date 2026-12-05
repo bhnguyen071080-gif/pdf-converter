@@ -286,63 +286,12 @@ def known_rows(tpl: dict, mem: dict | None) -> list[dict]:
 
 
 # ------------------------------------------------------------------ phân loại dòng + sửa theo mẫu
-def classify_row(cells: list[str], groups: list[dict], first_cs: int = 1, names: list[str] | None = None,
-                 prev: str = "") -> str:
-    """blank | group | total | grand | item.
-    Dựa vào chữ (gần 'Cộng' / 'Tổng cộng' / tên nhóm hơn hay gần tên phương tiện đã biết hơn) và thứ tự dòng
-    (sau dòng Cộng là dòng nhóm); chữ máy đọc sai vài ký tự vẫn nhận ra."""
-    if not any(c.strip() for c in cells):
-        return "blank"
-    name = (cells[1] or "").strip() or (cells[0] or "").strip()
-    sk = skel(" ".join(cells[:3]))
-    s0 = norm_stt(cells[0])
-    s_total = sim(name, "Cộng")
-    if re.search(r"T[O0]NG.?C[O0]NG", sk) or (sim(name, "Tổng cộng") >= 0.62 and sim(name, "Tổng cộng") > s_total + 0.15):
-        return "grand"
-    best_item = max((sim(name, n) for n in (names or [])), default=0.0)
-    best_group = max(sim(name, g["name"]) for g in groups)
-    if "." not in s0 and s_total >= 0.4 and s_total >= best_item - 0.05:
-        return "total"
-    if re.fullmatch(r"\d{1,2}", s0) and first_cs == 1:
-        if not name or (best_group >= 0.4 and best_group >= best_item) or (prev == "total" and best_item < 0.75):
-            return "group"
-    if not s0 and prev == "total" and best_group >= 0.4 and best_group > best_item:
-        return "group"
-    return "item"
-
-
 def _score(stt: str, name: str, k: dict) -> float:
     s_stt = 1.0 if (not stt and not k["stt"]) else (0.25 if (not stt or not k["stt"]) else sim(stt, k["stt"]))
     if not name.strip():
         return 0.5 * s_stt
     s_name = sim(name, k["name"])
     return 0.35 * s_stt + 0.65 * s_name
-
-
-def match_rows(rows: list[tuple[int, str, str]], known: list[dict]) -> dict[int, tuple[dict, float]]:
-    """rows: [(chỉ số dòng, stt máy đọc, tên máy đọc)] theo thứ tự trang -> {chỉ số dòng: (dòng mẫu, điểm)}.
-    Theo thứ tự: tìm trong cửa sổ 6 dòng tiếp theo trước; không có mới tìm toàn danh sách với ngưỡng cao hơn."""
-    out: dict[int, tuple[dict, float]] = {}
-    ptr = -1
-    used: set[int] = set()
-    for ri, stt, name in rows:
-        best, bi = 0.0, -1
-        for i in range(max(0, ptr + 1), min(len(known), ptr + 7)):
-            s = _score(stt, name, known[i])
-            if s > best:
-                best, bi = s, i
-        if best < 0.78:  # trong cửa sổ chưa khớp tốt: xem cả danh sách, chỉ nhận khi khớp rất rõ và tốt hơn hẳn
-            for i, k in enumerate(known):
-                if i in used:
-                    continue
-                s = _score(stt, name, k)
-                if s > best + 0.08 and s >= 0.85:
-                    best, bi = s, i
-        if bi >= 0 and best >= 0.6 and bi not in used:
-            out[ri] = (known[bi], best)
-            used.add(bi)
-            ptr = bi
-    return out
 
 
 def known_seq(tpl: dict, mem: dict | None) -> list[dict]:

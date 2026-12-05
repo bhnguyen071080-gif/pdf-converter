@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-06 (đêm) – Dọn dẹp
+- Bỏ 3 hàm không còn ai gọi: `pdf_to_excel._ocr_cell`, `template_utils.classify_row`, `template_utils.match_rows`. Không đổi chức năng; hồi quy 37/37 đạt.
+- README: thêm mục giữ app luôn thức (R43).
+- Kiểm: khởi động giao diện 2,4 giây (không cần tối ưu thêm); kho sạch (không còn tệp rác, `__pycache__` đã loại khỏi git).
+
 ## 2026-12-06 – Tăng tốc scan (R44)
 - Sửa `ocr_utils.estimate_skew`: dò góc nghiêng trên ảnh thu nhỏ một nửa (9 → 1,7 giây/trang), góc lệch ≤ 0,1° so với dò ảnh gốc.
 - Sửa `ocr_utils.to_binary`: cửa sổ tìm khử nhiễu 21 → 7 (3,1 → 0,5 giây/trang), nhị phân khác bản cũ 0,11% điểm ảnh.

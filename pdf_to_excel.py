@@ -141,10 +141,6 @@ def _cell_crop(gray, lines_mask, box, thr: int = 140, min_ink: int = 30):
 REVIEW_CONF = 85  # dòng/ô có độ tin cậy dưới mức này sẽ được đánh dấu "chưa chắc chắn" kèm ảnh để người dùng đối chiếu
 
 
-def _ocr_cell(crop) -> str:
-    return _ocr_cell_conf(crop)[0]
-
-
 def _ocr_cell_conf(crop) -> tuple[str, float]:
     """(chữ, độ tin cậy) của một ô bảng; ô trống trả độ tin cậy 100."""
     if crop is None:
