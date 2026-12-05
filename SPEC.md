@@ -123,7 +123,7 @@ Xung đột với phần đã làm: không dự kiến; mọi thay đổi phải
 | Mã | Yêu cầu | Trạng thái |
 |---|---|---|
 | R45 | Cột giờ/km (dạng "xx.xxx / n") đọc đúng hơn bản 5/12, đo trên bộ ô đã đối chiếu ảnh gốc; ô chưa chắc thì hỏi lại kèm ảnh | Đạt (6/12): bộ chuẩn 113 ô giờ/km của T10 trang 2–5 (đối chiếu ảnh): đúng 74% → 95,6% (trang 2: 40% → 85%). Nguyên nhân gốc: bước xóa mực màu xóa nhầm ~11.700 điểm chữ đen ám màu ở trang 2, 4 → chữ số thủng lỗ. Còn 5/113 ô sai. Số chỗ cần hỏi 159 → 119; giờ/km đúng định dạng 103/113 → 115/136; 2 vùng 'chữ ký' ở trang 2, 6 trước đây thật ra là chữ in (nhận nhầm), nay hết |
-| R46 | Nhận mẫu phần 2 của T10 (trang 7–9: bảng vật tư/phụ tùng): tiêu đề, cột, dòng theo mẫu; giảm số chỗ phải hỏi lại | Làm 6/12 |
+| R46 | Nhận mẫu phần 2 của T10 (trang 7–9: bảng vật tư/phụ tùng): tiêu đề, cột, dòng theo mẫu; giảm số chỗ phải hỏi lại | Đạt một phần (6/12): trang 8 không còn bị nhận nhầm là phần 1; Stt + tên 20 loại phương tiện (3–22) lấy theo danh sách mẫu, đối chiếu ảnh gốc đúng 20/20; chỗ cần hỏi trang 8: 57 → 19, trang 9: còn 1. Còn lại: mã vật tư/số lượng đọc OCR, vẫn hỏi nếu chưa chắc |
 | R47 | Xuất bản rà soát dự thảo Quy định phối hợp CHP–DVKT và Biểu mẫu 11/2026 ra tài liệu Word | Làm 6/12 |
 
 ## Kiểm tra hoàn thiện 1/12/2026

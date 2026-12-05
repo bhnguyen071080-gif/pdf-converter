@@ -738,3 +738,16 @@ def test_color_mask_keeps_tinted_text_erases_signature():
     assert (out[20:50, 10:20] < 200).all()           # chữ còn nguyên
     assert (out[100:160, 100:180] == 255).all()      # chữ ký bị xóa khỏi ảnh OCR
     assert (out[20:80, 300:380] == 255).all()        # dấu đỏ bị xóa
+
+
+def test_part2_names_from_known_list():
+    """Phần 2 (bảng vật tư): Stt + tên loại phương tiện lấy theo danh sách đã biết dù OCR đọc rác (R46)."""
+    import template_utils as tu
+    t = tu.load_templates()[0]
+    cells = [["" for _ in range(3)] for _ in range(2)] + [["J", "Forklft 3.5-5 T", "P550880"], ["4", "Hiếu 10T,", ""],
+                                                           ["ở", "Forklift 3OT", ""], ["0", "RIG", ""]]
+    spans = [(r, c, 1, 1) for r in range(2, 6) for c in range(3)]
+    it = {"cells": cells, "spans": spans, "review": [{"r": 2, "c": 1, "conf": 40, "text": "x", "why": "x"}]}
+    n = tu._fix_part2_names(it, t["part2_names"])
+    assert [row[:2] for row in cells[2:]] == [["3", "Forklift 3.5-5 T"], ["4", "Forklift 10T, E78"], ["5", "Forklift 30T"], ["6", "RTG"]]
+    assert n == 4 and not it["review"] and cells[2][2] == "P550880"

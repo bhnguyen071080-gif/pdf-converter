@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-06 (sáng) – Phần 2 của T10 (R46)
+- Sửa `template_utils.is_part1`: phân biệt phần 1 / phần 2 theo tỉ lệ dòng, trang 8 hết bị nhận nhầm là phần 1 (do Stt đọc sai).
+- Thêm `part2_names` vào `templates/kh_bao_duong_thang.json` và `_fix_part2_names`: Stt + tên phương tiện phần 2 gióng theo danh sách đã biết (chỉ áp khi giống ≥ 0,5), bỏ cờ hỏi ở 2 cột đó. Đối chiếu ảnh gốc 20/20 đúng.
+- Kết quả: chỗ cần hỏi trang 8: 57 → 19; trang 9: 1. Hồi quy 39/39 đạt (thêm bài kiểm tên phần 2).
+
 ## 2026-12-06 (đêm) – Sửa gốc lỗi đọc giờ/km (R45)
 - Sửa `ocr_utils.remove_color_marks`: mực ám màu nhẹ (bão hòa 55–85) chỉ bị xóa khi tạo thành mảng lớn (chữ ký); dấu đỏ/mực đậm vẫn xóa như cũ. Trước đây chữ in đen ám màu nhẹ bị xóa lẻ tẻ làm chữ số thủng lỗ.
 - Kết quả T10 (bộ chuẩn 113 ô giờ/km đối chiếu ảnh gốc): 74% → 95,6% đúng; số chỗ cần hỏi 159 → 119; hết 2 vùng "chữ ký" nhận nhầm từ chữ in; chữ ký + con dấu thật ở trang 1, 4, 9 vẫn nhận như cũ. Hồi quy 38/38 đạt (thêm bài kiểm mặt nạ màu). Tốc độ 9 trang: 54 giây.

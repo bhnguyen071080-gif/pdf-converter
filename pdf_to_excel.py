@@ -230,7 +230,7 @@ def _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, poo
     n_x = sum(bool(re.fullmatch(r"\d{1,2}\.\d{1,2}", tu.norm_stt(cells[r][0]))) for r in range(2, nr))
     it = {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "y_edges": ys, "cells": cells, "spans": spans,
           "header_rows": 2, "review": review, "conf": conf, "_png": {}}
-    if n_x >= 2:  # phần 1 (kế hoạch bảo dưỡng): dòng phương tiện không có ô gộp, mỗi ô đọc riêng theo kiểu cột
+    if tu.is_part1(n_x, nr - 2):  # phần 1 (kế hoạch bảo dưỡng): dòng phương tiện không có ô gộp, mỗi ô đọc riêng theo kiểu cột
         kinds_l, matches = tu.align_rows(tpl, cells, mem)  # gióng với trình tự dòng của mẫu: nhóm / phương tiện / Cộng / Tổng cộng
         kinds = {r: kinds_l[r] for r in range(2, nr)}
         by_row: dict[int, list] = {}
@@ -299,7 +299,7 @@ def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool
             got[i] = v
         n_x = sum(bool(re.fullmatch(r"\d{1,2}\.\d{1,2}", tu.norm_stt(got[i][0]))) for i in idx0)
         rest = [i for i, (r, c, rs, cs) in enumerate(spans) if i not in set(idx0) and crops_l[i] is not None
-                and (n_x < 2 or (c in (1, 2) and r >= 2))]
+                and (not tu.is_part1(n_x, len(idx0)) or (c in (1, 2) and r >= 2))]
         for i, v in zip(rest, pool.map(lambda i: _in_lang(lang, _ocr_cell_conf, crops_l[i]), rest)):
             got[i] = v
         for i in range(len(spans)):

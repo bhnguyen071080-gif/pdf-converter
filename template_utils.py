@@ -405,6 +405,44 @@ def clean_spans(spans: list, nr: int, nc: int) -> list:
     return out
 
 
+def _fix_part2_names(it: dict, names: list) -> int:
+    """Phần 2 (bảng vật tư): Stt + tên loại phương tiện là danh sách đã biết, gióng theo thứ tự (không hỏi lại).
+    Tìm vị trí bắt đầu trong danh sách mẫu cho điểm giống nhau cao nhất; chỉ áp khi đủ chắc (≥ 2 dòng, giống TB ≥ 0,5)."""
+    import difflib
+    cells, spans = it["cells"], it["spans"]
+    starts = sorted(r for (r, c, rs, cs) in spans if c == 0 and r >= 2 and cs == 1)
+    if len(starts) < 2 or not names:
+        return 0
+    def sim(a: str, b: str) -> float:
+        return difflib.SequenceMatcher(None, _plain(a), _plain(b)).ratio()
+    best, bk = -1.0, None
+    for k in range(-len(starts) + 1, len(names)):
+        pairs = [(i, k + i) for i in range(len(starts)) if 0 <= k + i < len(names)]
+        if len(pairs) < 2:
+            continue
+        sc = sum(sim(cells[starts[i]][1], names[j][1]) for i, j in pairs) / len(starts)
+        if sc > best:
+            best, bk = sc, k
+    if bk is None or best < 0.5:
+        return 0
+    n = 0
+    for i, r in enumerate(starts):
+        j = bk + i
+        if 0 <= j < len(names):
+            stt, nm = names[j]
+            if cells[r][0] != stt or cells[r][1] != nm:
+                n += 1
+            cells[r][0], cells[r][1] = stt, nm
+            it["review"] = [v for v in it.get("review", []) if not (v["r"] == r and v["c"] in (0, 1))]
+    return n
+
+
+def is_part1(n: int, n_rows: int) -> bool:
+    """Bảng thuộc phần 1 (kế hoạch bảo dưỡng) khi có ít nhất 2 và ít nhất 30% số dòng khớp dạng Stt 'n.n' / dòng mẫu.
+    (Trang 8 của T10 là phần 2 nhưng đọc nhầm vài Stt thành '4.14' → trước đây bị xử lý như phần 1, mất chữ 'P' của mã phụ tùng.)"""
+    return n >= 2 and n >= 0.3 * max(1, n_rows)
+
+
 def refine(tpl: dict, it: dict, mem: dict | None = None) -> dict:
     """Sửa bảng `it` (đã OCR/trích) theo mẫu. Ghi: it['tpl'], it['kinds'], it['review'] (thêm ô nghi ngờ).
     Trả báo cáo {'fixed': n, 'flagged': n}."""
@@ -445,12 +483,15 @@ def refine(tpl: dict, it: dict, mem: dict | None = None) -> dict:
     kinds, matches = align_rows(tpl, cells, mem)
     kinds[0:2] = ["header", "header"][:nr]
     n_x = sum(bool(re.fullmatch(r"\d{1,2}\.\d{1,2}", norm_stt(cells[r][0]))) for r in range(2, nr))
-    part = 1 if (n_x >= 2 or sum(1 for r in matches if kinds[r] == "item") >= 3) else 2  # phần 1: kế hoạch BD; phần 2: bảng vật tư (Stt nguyên)
+    n_item = sum(1 for r in matches if kinds[r] == "item")
+    part = 1 if is_part1(n_x, nr - 2) or is_part1(n_item, nr - 2) else 2  # phần 1: kế hoạch BD; phần 2: bảng vật tư (Stt nguyên)
     if part == 2:
         it["tpl"] = {"id": tpl["id"], "name": tpl["name"], "fixed": 0, "matched": 0, "items": 0, "part": 2}
         it["kinds"] = ["header"] * min(2, nr) + [""] * max(0, nr - 2)
         it["orig"] = [row[:] for row in cells]
-        return {"fixed": 0, "flagged": 0}
+        nfix = _fix_part2_names(it, tpl.get("part2_names") or [])
+        it["tpl"]["fixed"] = nfix
+        return {"fixed": nfix, "flagged": 0}
     # 3) ghi đè theo bộ nhớ (chữ máy đọc -> chữ đúng đã được người dùng xác nhận)
     for r in range(2, nr):
         for c in range(min(3, tpl["ncols"])):

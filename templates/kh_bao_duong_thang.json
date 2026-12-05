@@ -1002,5 +1002,87 @@
    "group": "11"
   }
  ],
- "note": "Mẫu gốc lập từ bản T10/2026; tháng sau chỉnh sửa rồi bấm 'Ghi nhớ' thì danh sách này tự cập nhật."
+ "note": "Mẫu gốc lập từ bản T10/2026; tháng sau chỉnh sửa rồi bấm 'Ghi nhớ' thì danh sách này tự cập nhật.",
+ "part2_names": [
+  [
+   "3",
+   "Forklift 3.5-5 T"
+  ],
+  [
+   "4",
+   "Forklift 10T, E78"
+  ],
+  [
+   "5",
+   "Forklift 30T"
+  ],
+  [
+   "6",
+   "RTG"
+  ],
+  [
+   "7",
+   "K33"
+  ],
+  [
+   "8",
+   "Howo 2007"
+  ],
+  [
+   "9",
+   "Howo 2008, 2013"
+  ],
+  [
+   "10",
+   "Foton Auman FV380"
+  ],
+  [
+   "11",
+   "Foton Auman FV400"
+  ],
+  [
+   "12",
+   "MF 50"
+  ],
+  [
+   "13",
+   "MF 800"
+  ],
+  [
+   "14",
+   "MF 1250"
+  ],
+  [
+   "15",
+   "15C-302.47"
+  ],
+  [
+   "16",
+   "16K-9956"
+  ],
+  [
+   "17",
+   "15C-05954"
+  ],
+  [
+   "18",
+   "16K-2714"
+  ],
+  [
+   "19",
+   "Reach stacker DRU450"
+  ],
+  [
+   "20",
+   "Reach stacker TCE5"
+  ],
+  [
+   "21",
+   "Xe cứu hỏa 15CD-00414"
+  ],
+  [
+   "22",
+   "Ô tô Shacman"
+  ]
+ ]
 }
