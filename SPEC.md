@@ -126,6 +126,13 @@ Xung đột với phần đã làm: không dự kiến; mọi thay đổi phải
 | R46 | Nhận mẫu phần 2 của T10 (trang 7–9: bảng vật tư/phụ tùng): tiêu đề, cột, dòng theo mẫu; giảm số chỗ phải hỏi lại | Đạt một phần (6/12): trang 8 không còn bị nhận nhầm là phần 1; Stt + tên 20 loại phương tiện (3–22) lấy theo danh sách mẫu, đối chiếu ảnh gốc đúng 20/20; chỗ cần hỏi trang 8: 57 → 19, trang 9: còn 1. Còn lại: mã vật tư/số lượng đọc OCR, vẫn hỏi nếu chưa chắc |
 | R47 | Xuất bản rà soát dự thảo Quy định phối hợp CHP–DVKT và Biểu mẫu 11/2026 ra tài liệu Word | Đạt (6/12): file `Ra_soat_du_thao_CHP_DVKT.docx` – 26 điểm Quy định + 11 điểm biểu mẫu, có mức Cao/TB/Thấp. Viết lại từ đầu (bản 26 điểm cũ không lưu được); chưa kiểm hình vẽ sơ đồ |
 
+## Bổ sung 6/12/2026 (sáng) – Sửa lỗi Stt trong Excel (R48)
+Nguồn: người dùng báo file Excel T10 tải vào ứng dụng quản lý kỹ thuật phương tiện "không nhận" (6/12). Lỗi tìm thấy: cột Stt phân cấp bị ghi dạng số nên 3.10 → 3.1, 3.20 → 3.2, 4.40 → 4.4 (trùng Stt).
+Xung đột với phần đã làm: không; R10 (số liệu dạng số) vẫn giữ cho các cột số khác, Stt đơn (1, 2, 3) vẫn là số.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R48 | Cột Stt phân cấp (1.1, 3.10…) giữ đúng dạng chữ khi xuất Excel | Đạt (6/12): T10 xuất lại đủ 3.10, 3.20, 4.10…4.50, 5.10; hồi quy 42/42 |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 chưa thử file font cũ thật (TCVN3 chữ hoa có dấu chưa hỗ trợ); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

@@ -782,3 +782,14 @@ def test_fix_docx_font_cu():
     out, n = fu.fix_docx(b.getvalue())
     t = [p.text for p in Document(io.BytesIO(out)).paragraphs]
     assert n == 1 and t == ["Phiếu lĩnh vật tư", "Quyết định"]
+
+
+def test_xlsx_stt_phan_cap_giu_chu():
+    """Stt 3.10, 4.40 không bị Excel đổi thành 3.1, 4.4 (lỗi file T10 6/12/2026)."""
+    rows = [["1.1", "Tukan 05", "5"], ["3.10", "RTG 18", "10"], ["3.20", "RTG 28", "10"], ["4.40", "15H-02839", "33"]]
+    item = {"type": "table", "y": 0, "x": 0, "x_edges": [], "spans": [], "header_rows": 1,
+            "cells": [["Stt", "Phương tiện", "Dầu máy (lít)"]] + rows}
+    data = pe.build_workbook([{"page": 1, "method": "ocr", "angle": 0, "width": 2480, "items": [item]}])
+    ws = openpyxl.load_workbook(io.BytesIO(data)).active
+    assert [ws.cell(r, 1).value for r in range(2, 6)] == ["1.1", "3.10", "3.20", "4.40"]
+    assert ws["C3"].value == 10 and isinstance(ws["C3"].value, int)  # cột số vẫn là số
