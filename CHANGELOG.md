@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-13 – Bản scan đọc sát bản gốc hơn (R50–R52)
+**Thêm:** `ocr_fix.py`: bảng cụm từ quen thuộc của biên bản (chỉ khôi phục dấu khi chữ cái nền trùng khớp), sửa mã QC/RTG (QCI2 → QC12), vòng bi 77/C3 → ZZ/C3, ngày bị tách "1 1/09" → "11/09", bỏ từ rác do con dấu/chữ ký. `ocr_utils.count_text_lines`.
+**Sửa:** `pdf_to_excel.py`:
+- `_ocr_cell_conf`: ô thấp mà có 2 dòng chữ không còn bị ép đọc 1 dòng (tiêu đề "Số lượng", "Bảo hành (tháng)" hết ra chữ rác).
+- `_fix_numeric_columns`: nhận cột số theo tiêu đề và cả bảng ít dòng; ô trống có nét đứng đơn = số 1; thêm ồ/ộ/ố/ỗ → 8.
+- Dòng đầu có ô Stt chứa số không còn bị coi là tiêu đề.
+- Chữ OCR (dòng chữ, ô bảng ngoài biểu mẫu, ô khung nhỏ) đi qua `ocr_fix`.
+**Kiểm:** hồi quy 47/47 đạt (thêm 3 bài: bảng cụm từ, ô 2 dòng + cột số, bản scan VT DVSC thật). Đo 2 file VT DVSC T8 + T10: số dòng/ô sửa được 51 / 144 / 16. Số liệu kế hoạch BD T10 trang 2–6 không đổi. Thời gian xử lý không đổi (23-9: 8 trang khoảng 30 giây).
+**Ảnh hưởng:** chỉ PDF scan (OCR). PDF có lớp chữ, bảng theo biểu mẫu kế hoạch BD, tách trang, Word/Excel → PDF, dịch: không đổi.
+
 ## 2026-12-06 (sáng) – Nâng cấp nhận diện dòng Cộng, số in đậm (R49)
 - `pdf_to_excel._template_table`: dòng Cộng/Tổng cộng dựng ô theo mẫu (chỉ Cấp I gộp), không theo lưới dò được (nền xám mất nét dọc → ô gộp giả I:K, số 60 rơi sang cột diesel).
 - `ocr_utils.remove_color_marks`: điểm tối (V ≤ 90) ám xanh không còn bị coi là mực màu mạnh → số in đậm không thủng (140 → 110, 30 → 32 hết).

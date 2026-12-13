@@ -816,3 +816,63 @@ def test_xlsx_template_numbers_are_numbers():
     ws = openpyxl.load_workbook(io.BytesIO(data)).active
     assert ws["G3"].value == 380 and ws["F3"].value == 1 and ws["G4"].value == 380
     assert ws["F4"].value == "?" and ws["C3"].value == "1.756 / 175"
+
+
+def test_ocr_fix_vietnamese_phrases():
+    """R51: khôi phục dấu cụm quen thuộc (chỉ khi chữ cái nền trùng), sửa mã QC/RTG, không sửa từ khác nghĩa."""
+    import ocr_fix as of
+    cases = {
+        "BIEN BẢN NGHIEM THU, BAN GIAO": "BIÊN BẢN NGHIỆM THU, BÀN GIAO",
+        "VAT TU LAP LEN PHUONG TIEN": "VẬT TƯ LẮP LÊN PHƯƠNG TIỆN",
+        "RTG12 - Chỉ nhánh Cảng Tân Vũ": "RTG12 - Chi nhánh Cảng Tân Vũ",
+        "Cảng Hải Phòng tiền hành": "Cảng Hải Phòng tiến hành",
+        "KE từ ngày 1 1/09/2026": "Kể từ ngày 11/09/2026",
+        "Ông thủy lực 3/8 inch": "Ống thủy lực 3/8 inch",
+        "QCI2 QCI10 RTGI0 RTGI 3": "QC12 QC10 RTG10 RTG13",
+        "Vòng bị 6309 77/C3": "Vòng bi 6309 ZZ/C3",
+        "Án Độ": "Ấn Độ",
+        "ĐẠI ĐIỆN BÊN B": "ĐẠI DIỆN BÊN B",
+        SAMPLE: SAMPLE,                                                        # câu mẫu không bị đổi
+        "Cộng hòa xã hội chủ nghĩa Việt Nam": "Cộng hòa xã hội chủ nghĩa Việt Nam",  # hòa/hoà đều đúng: giữ nguyên
+        "mỗi ngày, màu hồng": "mỗi ngày, màu hồng",                             # từ đơn khác nghĩa không bị sửa
+        "1. Ông Nguyễn Văn Thôn": "1. Ông Nguyễn Văn Thôn",
+    }
+    for src, want in cases.items():
+        assert of.fix_text(src) == want, (src, of.fix_text(src), want)
+    assert of.clean_word("CÔ*XGTYCOPHẨN", 55) is None and of.clean_word("{", 15) is None
+    assert of.clean_word("KTVTAT...~.", 40) == "KTVTAT...." and of.clean_word("VŨ", 0) == "VŨ"
+
+
+def test_cell_two_lines_and_numeric_header():
+    """R50: ô thấp có 2 dòng chữ đọc nhiều dòng; cột 'Số lượng' ít dòng vẫn sửa ']'→1, 'ồ'→8."""
+    import numpy as np
+    one = np.full((100, 300), 255, np.uint8); one[40:70, 20:200] = 0
+    two = np.full((110, 300), 255, np.uint8); two[15:45, 20:200] = 0; two[60:90, 20:200] = 0
+    assert ou.count_text_lines(one) == 1 and ou.count_text_lines(two) == 2
+    assert pe._is_num_header("Số lượng") and pe._is_num_header("STT") and pe._is_num_header("Bảo hành (tháng)")
+    assert not pe._is_num_header("Tên vật tư")
+    cells = [["Stt", "Số lượng"], ["1", "]"], ["2", "4"], ["3", "4"], ["4", "ồ"]]
+    spans = [(r, c, 1, 1) for r in range(5) for c in range(2)]
+    blank = np.full((60, 60), 255, np.uint8)
+    pe._fix_numeric_columns(cells, spans, {(r, c): blank for r in range(5) for c in range(2)}, 1)
+    assert [r[1] for r in cells[1:]] == ["1", "4", "4", "8"], cells
+
+
+def test_scan_vt_dvsc_quantities_and_headers():
+    """R50–R51 trên bản scan thật: tiêu đề bảng 2 dòng (16-9 tr.2), số lượng bảng 4 dòng (23-9 tr.4), tiêu đề có dấu."""
+    s16, s23 = ROOT / "samples" / "mau_16-9.pdf", ROOT / "samples" / "mau_23-9.pdf"
+    if not (s16.exists() and s23.exists()):
+        print("bỏ qua: thiếu file mẫu")
+        return
+    _, res = pe.convert_pdf(s16.read_bytes(), pages=[1], lang="vi")
+    t = [it for it in res[0]["items"] if it["type"] == "table"][0]
+    hd = [c.replace("\n", " ") for c in t["cells"][0]]
+    assert hd[4] == "Số lượng" and hd[7] == "Bảo hành (tháng)", hd
+    assert t["cells"][2][1] == "QC12" and t["cells"][2][2].startswith("Ống thủy lực"), t["cells"][2]
+    _, res = pe.convert_pdf(s23.read_bytes(), pages=[2, 3], lang="vi")
+    t3 = [it for it in res[0]["items"] if it["type"] == "table"][0]
+    t4 = [it for it in res[1]["items"] if it["type"] == "table"][0]
+    assert [r[3] for r in t3["cells"][1:]] == ["1", "1", "2", "2", "2", "2", "6", "6"], [r[3] for r in t3["cells"]]
+    assert [r[3] for r in t4["cells"][1:]] == ["1", "4", "4", "8"], [r[3] for r in t4["cells"]]
+    texts = [s for it in res[0]["items"] if it["type"] == "text" for _, s in it["segments"]]
+    assert "BIÊN BẢN KIỂM TRA" in texts and "VẬT TƯ LẮP LÊN PHƯƠNG TIỆN" in texts, texts[:6]

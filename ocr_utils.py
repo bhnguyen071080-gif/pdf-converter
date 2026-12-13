@@ -326,6 +326,20 @@ def text_height(gray: np.ndarray) -> float:
     return float(np.median(h[m])) if m.sum() >= 8 else 0.0
 
 
+def count_text_lines(gray: np.ndarray, min_h: int = 12) -> int:
+    """Số dòng chữ trong một vùng nhỏ (ô bảng): đếm các dải ngang có mực, cao từ min_h điểm ảnh (300 DPI) (R50)."""
+    rows = (gray < 160).sum(axis=1) > 2
+    n, run = 0, 0
+    for v in list(rows) + [False]:
+        if v:
+            run += 1
+        else:
+            if run >= min_h:
+                n += 1
+            run = 0
+    return n
+
+
 def _refine_line(gray: np.ndarray, ln: dict) -> dict:
     """Dòng có độ tin cậy thấp hoặc chữ lớn: cắt riêng dòng đó, OCR lại, giữ bản tốt nhất.
     Chữ lớn (tiêu đề, chữ đậm) đọc ở tỉ lệ 1.0 vì phóng 1.5 lần làm rơi dấu (BIÊN BẢN → BIEN BAN)."""

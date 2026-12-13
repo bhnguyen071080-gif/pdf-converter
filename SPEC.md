@@ -140,6 +140,15 @@ Xung đột với phần đã làm: không; R45 (giờ/km) giữ nguyên, hồi 
 |---|---|---|
 | R49 | Dòng Cộng/Tổng cộng đọc đúng cột và đúng số; ô số của mẫu kế hoạch BD ghi dạng số | Đạt (6/12): ô Cộng khớp tổng các dòng 193/220 → 216/220; chỗ app hỏi lại 84 → 50; giờ/km 108 → 110/113. Nguyên nhân: (1) dòng nền xám mất nét dọc → ô gộp giả, số rơi sang cột trái; (2) bước xóa mực màu xóa nhầm nét số in đậm ám xanh (140 → 110). 4 ô Cộng còn lệch do đọc sai ô dòng phương tiện, app đã gợi ý/hỏi lại. 139 phương tiện đủ (K33, 15C-059.54 bản gốc không có Stt) |
 
+## Bổ sung 13/12/2026 – Bản scan đọc sát bản gốc hơn (R50–R52)
+Nguồn: người dùng báo "bản scan chưa chuẩn gốc" (13/12), chọn phương án A đầy đủ. Đo trên 2 file VT DVSC T8 (ký 16-9 và 23-9, 24 trang scan JPEG ~190 DPI). Ảnh không bị giảm chất lượng: tách trang giữ nguyên ảnh gốc, OCR dựng 300 DPI.
+Xung đột với phần đã làm: không. Bảng theo biểu mẫu kế hoạch BD (R34, R45, R49) không đổi: số liệu T10 trang 2–6 giống hệt bản trước.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R50 | Ô bảng scan: ô thấp có 2 dòng chữ đọc đủ 2 dòng; cột số (Stt, Số lượng, Bảo hành, hoặc bảng ít dòng chỉ lẫn 1–2 ký tự lạ) luôn đọc bằng chế độ số, số 1 có chân không bị bỏ trống; dòng đầu có Stt là dòng dữ liệu, không phải tiêu đề | Đạt (13/12): 16-9 tr.2, tr.6 tiêu đề bảng đúng hết (trước: "> ong", "Rib", "hing)"); 23-9 số lượng tr.3 (trống → 1), tr.4 ("]" → 1, "ồ" → 8), Stt tr.6 ("]" → 1); 16-9 tr.5, 6 tên vật tư 2 dòng "Cụm bánh răng dẫn động băng đai khung Stinis 2611-0083-0208" (trước: "Rs chs") |
+| R51 | Sửa lỗi OCR tiếng Việt bằng bảng cụm từ quen thuộc (`ocr_fix.py`, chỉ sửa dấu khi chữ cái nền trùng khớp; không dùng cho dịch): tiêu đề chữ hoa đậm, Chi nhánh, tiến hành, kể từ, cổ phần, Ống thủy lực, Vòng bi, Ấn Độ, Thụy Điển; mã phương tiện QCI2 → QC12, RTGI0 → RTG10; vòng bi 77/C3 → ZZ/C3; ngày "1 1/09" → "11/09" | Đạt (13/12): dòng/ô sửa được 23-9: 51, 16-9: 144, T10: 16; không có chỗ sửa sai khi đối chiếu ảnh. Bổ sung cụm mới: thêm vào `PHRASES` |
+| R52 | Từ rác do con dấu/chữ ký (độ tin cậy < 60, lẫn ký tự lạ *, #, {, ~) bị bỏ; dòng chưa chắc vẫn hỏi lại kèm ảnh gốc | Đạt một phần (13/12): bỏ "CÔ*XGTYCOPHẨN", "{", "#"…; chữ nằm dưới con dấu đỏ vẫn có thể sai (vd. "DICH Xx TRL AT"), app vẫn đưa vào danh sách cần xem lại |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 chưa thử file font cũ thật (TCVN3 chữ hoa có dấu chưa hỗ trợ); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.
