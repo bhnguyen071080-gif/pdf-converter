@@ -30,6 +30,7 @@ from openpyxl.worksheet.properties import PageSetupProperties
 import checkbox_utils as cb
 import mark_utils as mk
 import ocr_utils as ou
+import ocr_fix as of
 import template_utils as tu
 
 # ---------------------------------------------------------------- nhận diện bảng
@@ -80,26 +81,49 @@ def _edges(proj: np.ndarray, thresh: float, gap: int = 12) -> list[int]:
     return _cluster(list(idx), gap)
 
 
-def build_grid(region, hmask, vmask):
-    """Dựng lưới ô và gộp ô (merge) theo việc có đường kẻ ngăn cách hay không."""
+def build_grid(region, hmask, vmask, gray=None):
+    """Dựng lưới ô và gộp ô (merge) theo việc có đường kẻ ngăn cách hay không.
+    gray (tùy chọn): ảnh xám cả trang, để nhận nét kẻ mờ/đứt mà bước lọc đường kẻ chỉ giữ được một phần (R53)."""
     x, y, w, h = region
     hm = hmask[y:y + h, x:x + w]
     vm = vmask[y:y + h, x:x + w]
+    ink = (gray[y:y + h, x:x + w] < 160) if gray is not None else None
     ys = _edges((hm > 0).sum(axis=1), w * 0.30)
     xs = _edges((vm > 0).sum(axis=0), 35)
     if len(ys) < 2 or len(xs) < 2:
         return None
     nr, nc = len(ys) - 1, len(xs) - 1
 
-    def has_vline(r, c):  # đường dọc bên phải ô (r, c)
+    def _cov_v(r, c):
         xx = xs[c + 1]
         seg = vm[ys[r] + 6: ys[r + 1] - 6, max(0, xx - 6): xx + 7]
-        return seg.size and (seg.max(axis=1) > 0).mean() > 0.6
+        return (seg.max(axis=1) > 0).mean() if seg.size else 0.0
 
-    def has_hline(r, c):  # đường ngang phía dưới ô (r, c)
+    def _cov_h(r, c):
         yy = ys[r + 1]
         seg = hm[max(0, yy - 6): yy + 7, xs[c] + 6: xs[c + 1] - 6]
-        return seg.size and (seg.max(axis=0) > 0).mean() > 0.6
+        return (seg.max(axis=0) > 0).mean() if seg.size else 0.0
+
+    def has_vline(r, c):  # đường dọc bên phải ô (r, c)
+        cov = _cov_v(r, c)
+        if cov > 0.6:
+            return True
+        # nét kẻ mờ/đứt quãng (bản scan): bộ lọc chỉ giữ được một phần, mực thật chạy gần suốt chiều cao ô, và đúng
+        # đường dọc đó có rõ ở ô ngay phía trên -> vẫn là đường kẻ, không gộp ô (23-9 tr.8: "8 | Bép kim phun" bị gộp).
+        # Dòng 0 (tiêu đề gộp ngang như "Thời gian") không áp dụng (R53)
+        if ink is None or r == 0 or cov < 0.3 or _cov_v(r - 1, c) <= 0.6:
+            return False
+        xx = xs[c + 1]
+        return bool(ink[ys[r] + 6: ys[r + 1] - 6, max(0, xx - 6): xx + 7].max(axis=1).mean() > 0.75)
+
+    def has_hline(r, c):  # đường ngang phía dưới ô (r, c)
+        cov = _cov_h(r, c)
+        if cov > 0.6:
+            return True
+        if ink is None or c == 0 or cov < 0.3 or _cov_h(r, c - 1) <= 0.6:
+            return False
+        yy = ys[r + 1]
+        return bool(ink[max(0, yy - 6): yy + 7, xs[c] + 6: xs[c + 1] - 6].max(axis=0).mean() > 0.75)
 
     parent = {(r, c): (r, c) for r in range(nr) for c in range(nc)}
 
@@ -145,7 +169,8 @@ def _ocr_cell_conf(crop) -> tuple[str, float]:
     """(chữ, độ tin cậy) của một ô bảng; ô trống trả độ tin cậy 100."""
     if crop is None:
         return "", 100.0
-    single = crop.shape[0] < 130
+    # ô thấp mà có 2 dòng chữ (vd. tiêu đề "Số / lượng", "Bảo hành / (tháng)") phải đọc nhiều dòng, nếu không ra chữ rác (R50)
+    single = crop.shape[0] < 130 and ou.count_text_lines(crop) <= 1
     txt, conf = ou.ocr_text_conf(crop, psm=7 if single else 6)
     if not txt:
         txt, conf = ou.ocr_text_conf(crop, psm=8 if single else 6)
@@ -165,7 +190,13 @@ def _png(gray_crop, max_w: int = 900) -> bytes:
 _NUMLIKE = re.compile(r"^[\d.,\-\s]+$")
 
 
-_DIGIT_FIX = str.maketrans({"]": "1", "[": "1", "|": "1", "l": "1", "I": "1", "O": "0", "o": "0", "S": "5", "ổ": "8", "B": "8"})
+_DIGIT_FIX = str.maketrans({"]": "1", "[": "1", "|": "1", "l": "1", "I": "1", "O": "0", "o": "0", "S": "5", "ổ": "8", "B": "8",
+                            "ồ": "8", "ộ": "8", "ố": "8", "ỗ": "8"})
+_NUM_HEAD = re.compile(r"^(s ?t ?t|t ?t|so ?tt|so ?luong|sl|bao ?hanh.*)$")  # tiêu đề cột số (đã bỏ dấu)
+
+
+def _is_num_header(t: str) -> bool:
+    return bool(_NUM_HEAD.match(re.sub(r"[^a-z ]", "", of._base(t.strip())).strip()))
 
 
 def _fix_numeric_columns(cells, spans, crops, hdr):
@@ -176,13 +207,20 @@ def _fix_numeric_columns(cells, spans, crops, hdr):
         if len(body) < 3:
             continue
         ok = sum(1 for r, cc in body if cells[r][cc].strip() and _NUMLIKE.match(cells[r][cc].strip()))
-        if ok / len(body) < 0.6:
+        # cột số khi: đa số ô là số; hoặc tiêu đề là Stt/Số lượng/Bảo hành; hoặc bảng ít dòng mà ô "không phải số" chỉ là
+        # 1–2 ký tự lạ (vd. "]" thay 1, "ồ" thay 8) (R50)
+        head = " ".join(cells[r][c] for r in range(hdr)) if hdr else ""
+        short_bad = all(len(cells[r][cc].strip()) <= 2 for r, cc in body
+                        if not (cells[r][cc].strip() and _NUMLIKE.match(cells[r][cc].strip())))
+        if not (ok / len(body) >= 0.6 or (ok and _is_num_header(head)) or (ok / len(body) >= 0.4 and short_bad)):
             continue
         for r, cc in body:
             if crops.get((r, cc)) is not None and not (cells[r][cc].strip() and _NUMLIKE.match(cells[r][cc].strip())):
                 d = ou.clean_text(ou.ocr_digits(crops[(r, cc)]))
                 if not d and len(cells[r][cc].strip()) <= 3:  # sửa nhầm ký tự thường gặp trong cột số
                     d = cells[r][cc].strip().translate(_DIGIT_FIX)
+                if not d and _is_single_stroke(crops[(r, cc)]):  # số 1 có chân, Tesseract hay bỏ sót -> ô trống (R50)
+                    d = "1"
                 if d and _NUMLIKE.match(d):
                     cells[r][cc] = d
 
@@ -299,7 +337,7 @@ def _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, poo
 
 
 def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool = True) -> dict | None:
-    g = build_grid(region, hmask, vmask)
+    g = build_grid(region, hmask, vmask, gray)
     if not g:
         return None
     ys, xs, spans = g["ys"], g["xs"], g["spans"]
@@ -334,6 +372,10 @@ def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool
     header_rows = 1
     if any(cs > 1 and r == 0 for r, c, rs, cs in spans) or any(rs > 1 and r == 0 for r, c, rs, cs in spans):
         header_rows = max([r + rs for r, c, rs, cs in spans if r == 0] + [1])
+        # dòng 1 có ô Stt riêng chứa số/ký tự ngắn -> là dòng dữ liệu (ô gộp giả do mất nét kẻ dọc), không phải tiêu đề (R50)
+        if header_rows == 2 and any(r == 1 and c == 0 and rs == 1 and 0 < len(cells[1][0].strip()) <= 2
+                                    for r, c, rs, cs in spans):
+            header_rows = 1
     if not tpl:
         _fix_numeric_columns(cells, spans, crops, header_rows)
     # ô chưa chắc chắn (độ tin cậy thấp): giữ ảnh ô để hỏi lại người dùng ở bước xem trước
@@ -341,6 +383,13 @@ def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool
     for (r, c, rs, cs), (t, cf), cr in zip(spans, got, crops_l):
         if t.strip() and cf < REVIEW_CONF and cr is not None and cells[r][c] == t:
             review.append({"r": r, "c": c, "conf": round(cf), "text": t, "png": _png(cr)})
+    if not tpl:  # sửa lỗi chữ tiếng Việt quen thuộc (R51); ô chưa chắc vẫn được hỏi lại, hiện chữ đã sửa
+        for r in range(nr):
+            for c in range(nc):
+                if cells[r][c] and not _NUMLIKE.match(cells[r][c].strip()):
+                    cells[r][c] = of.fix_text(cells[r][c])
+        for rv in review:
+            rv["text"] = cells[rv["r"]][rv["c"]]
     if tpl:
         return _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, pool, ou.cur_lang(), mem, review)
     return {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "y_edges": ys, "cells": cells,
@@ -414,7 +463,7 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         if t:
             items.append(t)
     for bx, by, bw, bh in find_text_boxes(binary, regions):  # ô khung nhỏ (vd. "Mẫu: BM: 02.08")
-        txt = ou.clean_text(ou.ocr_text(gray[by + 8:by + bh - 8, bx + 8:bx + bw - 8], psm=7))
+        txt = of.fix_text(ou.clean_text(ou.ocr_text(gray[by + 8:by + bh - 8, bx + 8:bx + bw - 8], psm=7)))
         text_img[max(0, by - 4): by + bh + 4, max(0, bx - 4): bx + bw + 4] = 255
         if txt:
             items.append({"type": "text", "y": by, "x": bx, "w": bw, "h": bh, "conf": 90,
@@ -443,9 +492,13 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
     # Dấu và chữ ký: giữ nguyên dạng ảnh (R22); bỏ các TỪ rác do nét ký bị đọc nhầm thành chữ
     marks = mk.detect_marks(img, binary_nb, lines, regions, hmask, vmask)
     for ln in lines:
-        words = [(t, a, b) for (t, a, b), c in zip(ln["words"], ln["wconf"])
+        words = [(of.clean_word(t, c), a, b) for (t, a, b), c in zip(ln["words"], ln["wconf"])
                  if not (c < mk.CONF_DROP and mk.word_in_marks(a, b, ln, marks))]
+        words = [w for w in words if w[0]]  # bỏ từ rác do con dấu/chữ ký (R52)
+        if ln["conf"] < 30:  # cả dòng gần như không đọc được (mép giấy, ghim, vết bẩn): bỏ, không ghi chữ rác (R52)
+            continue
         segs = split_segments(words) if words else []
+        segs = [(x, of.fix_text(t)) for x, t in segs]  # khôi phục dấu cụm quen thuộc, mã QC/RTG (R51)
         if not segs:
             continue  # dòng chỉ toàn nhiễu -> bỏ
         x0, x1 = words[0][1], max(b for _, _, b in words)
