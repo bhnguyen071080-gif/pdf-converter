@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-14 – Kiểm tra hoàn thiện bản scan (R51–R53)
+**Sửa:** `pdf_to_excel.build_grid`: nét kẻ mờ/đứt ở một ô (bộ lọc chỉ giữ 30–60%) mà mực thật chạy gần suốt ô và đường đó rõ ở ô kề trước → vẫn là đường kẻ (R53; 23-9 tr.8 "8 | Bép kim phun" không còn gộp). Dòng 0 không áp dụng để giữ tiêu đề gộp ngang.
+**Thêm:** `ocr_fix.py`: cụm lập biên bản, xác định, chủng loại, nội dung, chống bão, động cơ; "Ong:" → "Ông:"; cụm chồng lên nhau được sửa cả hai; ký hiệu ~ — _ đứng riêng bị bỏ; thứ tự cụm cố định (CỘNG HOÀ không đổi qua lại). `pdf_to_excel`: bỏ dòng có độ tin cậy < 30 (vd. "EEE EEE—— nen lim —" ở mép giấy).
+**Kiểm:** hồi quy 47/47 (bài cũ bổ sung kiểm R53 và cụm mới); Word/Excel xuất từ 23-9 mở được, chữ NFC đủ dấu, số lượng là số; app chạy không lỗi (AppTest). So với bản 13/12: 23-9 thêm 3 chỗ đúng, 16-9 thêm 22, T10 bỏ 1 dòng rác; số liệu kế hoạch BD T10 không đổi.
+**Ảnh hưởng:** chỉ PDF scan.
+
 ## 2026-12-13 – Bản scan đọc sát bản gốc hơn (R50–R52)
 **Thêm:** `ocr_fix.py`: bảng cụm từ quen thuộc của biên bản (chỉ khôi phục dấu khi chữ cái nền trùng khớp), sửa mã QC/RTG (QCI2 → QC12), vòng bi 77/C3 → ZZ/C3, ngày bị tách "1 1/09" → "11/09", bỏ từ rác do con dấu/chữ ký. `ocr_utils.count_text_lines`.
 **Sửa:** `pdf_to_excel.py`:

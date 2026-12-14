@@ -836,11 +836,15 @@ def test_ocr_fix_vietnamese_phrases():
         "Cộng hòa xã hội chủ nghĩa Việt Nam": "Cộng hòa xã hội chủ nghĩa Việt Nam",  # hòa/hoà đều đúng: giữ nguyên
         "mỗi ngày, màu hồng": "mỗi ngày, màu hồng",                             # từ đơn khác nghĩa không bị sửa
         "1. Ông Nguyễn Văn Thôn": "1. Ông Nguyễn Văn Thôn",
+        "Cùng nhau lâp biên bản kiểm tra. xác đinh": "Cùng nhau lập biên bản kiểm tra. xác định",  # cụm chồng lên nhau
+        "3 . Ong: Lâm Hữu Hải": "3 . Ông: Lâm Hữu Hải",
+        "CONG HOA XA HOI CHU NGHIA VIET NAM": "CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM",
     }
     for src, want in cases.items():
         assert of.fix_text(src) == want, (src, of.fix_text(src), want)
     assert of.clean_word("CÔ*XGTYCOPHẨN", 55) is None and of.clean_word("{", 15) is None
     assert of.clean_word("KTVTAT...~.", 40) == "KTVTAT...." and of.clean_word("VŨ", 0) == "VŨ"
+    assert of.clean_word("~~", 95) is None and of.clean_word("*", 95) == "*" and of.clean_word("-", 95) == "-"
 
 
 def test_cell_two_lines_and_numeric_header():
@@ -874,5 +878,8 @@ def test_scan_vt_dvsc_quantities_and_headers():
     t4 = [it for it in res[1]["items"] if it["type"] == "table"][0]
     assert [r[3] for r in t3["cells"][1:]] == ["1", "1", "2", "2", "2", "2", "6", "6"], [r[3] for r in t3["cells"]]
     assert [r[3] for r in t4["cells"][1:]] == ["1", "4", "4", "8"], [r[3] for r in t4["cells"]]
+    _, res8 = pe.convert_pdf(s23.read_bytes(), pages=[7], lang="vi")  # R53: nét kẻ dọc mờ ở dòng cuối không gộp ô
+    t8 = [it for it in res8[0]["items"] if it["type"] == "table"][0]
+    assert t8["cells"][-1][:4] == ["8", "Bép kim phun", "Cái", "6"], t8["cells"][-1]
     texts = [s for it in res[0]["items"] if it["type"] == "text" for _, s in it["segments"]]
     assert "BIÊN BẢN KIỂM TRA" in texts and "VẬT TƯ LẮP LÊN PHƯƠNG TIỆN" in texts, texts[:6]

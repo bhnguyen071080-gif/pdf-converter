@@ -23,16 +23,18 @@ PHRASES = [
     "đội cơ giới", "đội phó", "kỹ thuật", "tổ trưởng", "tổ sửa chữa", "chức vụ", "tình trạng kỹ thuật",
     "tình trạng", "xuất xứ", "số lượng", "đơn vị", "tên vật tư", "bảo hành", "định mức", "thực hiện",
     "ống thủy lực", "vòng bi", "di chuyển", "cần trục", "xe con", "hộp số", "ấn độ", "thụy điển",
-    "kế hoạch", "bảo dưỡng", "nhật bản", "hàn quốc", "trung quốc", "việt nam", "cấp mới", "thu hồi",
+    "kế hoạch", "bảo dưỡng", "lập biên bản", "xác định", "chủng loại", "nội dung", "chống bão", "động cơ", "nhật bản", "hàn quốc", "trung quốc", "việt nam", "cấp mới", "thu hồi",
     # không đưa từ đơn ngắn (mới, hỏng...) vào đây: trùng chữ nền với từ khác (mỗi, hồng) sẽ sửa sai
 ]
 
 # Sửa cả chữ (không chỉ dấu): lỗi đọc nhầm lặp lại, đã đối chiếu ảnh gốc 2 file VT DVSC T8.
 _WORD_FIX = [
     (re.compile(r"\bCo phan\b"), "Cổ phần"), (re.compile(r"\bco phan\b"), "cổ phần"),
+    (re.compile(r"\bOng(?=\s?:)"), "Ông"),  # "Ong: Lâm Hữu Hải" (danh sách thành phần)
 ]
 
 _JUNK_CH = re.compile(r"[*#{}<>~=@$%^\\]")
+_NOISE_CH = re.compile(r"[~ˆ—_={}<>@$%^\\]")  # không có "*": dấu đầu dòng "* Giẻ lau"
 _EDGE = re.compile(r"^[^\w]+|[^\w]+$")
 _CODE_I = re.compile(r"\b(RTG|QC|HPP|RS|EH|RMG)\s?I\s?(\d)")
 _BEARING_77 = re.compile(r"\b(\d{4,5}) ?77(?=/C\d|\b)")
@@ -51,7 +53,7 @@ def _base(s: str) -> str:
     return "".join(_base_char(c) for c in s)
 
 
-_P = sorted({unicodedata.normalize("NFC", p) for p in PHRASES}, key=len, reverse=True)
+_P = sorted(dict.fromkeys(unicodedata.normalize("NFC", p) for p in PHRASES), key=len, reverse=True)  # giữ thứ tự danh sách khi dài bằng nhau
 _PSET = set(_P)  # bản OCR đã trùng một cụm chuẩn (vd. "hòa" hay "hoà" đều đúng) -> giữ nguyên
 _P_RE = [(p, re.compile(r"(?<![0-9a-z])" + re.escape(_base(p)) + r"(?![0-9a-z])")) for p in _P]
 
@@ -81,9 +83,10 @@ def restore_marks(s: str) -> str:
     for p, rx in _P_RE:
         for m in rx.finditer(b):
             a, z = m.span()
-            if any(done[a:z]):
+            # đoạn đã sửa bởi cụm dài hơn: chỉ cho phép nếu khớp đúng phần đã sửa (vd. "lập biên bản" + "biên bản kiểm tra")
+            if any(done[i] and out[i].lower() != p[i - a] for i in range(a, z)):
                 continue
-            seg = s[a:z]
+            seg = "".join(out[a:z]) if any(done[a:z]) else s[a:z]
             if seg.lower() in _PSET:
                 for i in range(a, z):
                     done[i] = True
@@ -108,6 +111,8 @@ def fix_codes(s: str) -> str:
 def clean_word(t: str, conf: float) -> str | None:
     """Từ rác do con dấu/chữ ký/mép giấy (độ tin cậy < 60): bỏ hẳn nếu không có chữ-số hoặc lẫn ký tự lạ ở giữa
     (CÔ*XGTY, #ITONC); ký tự lạ chỉ dính ở đầu/cuối thì cắt bỏ phần đó (KTVTAT...~. → KTVTAT...). Trả None = bỏ từ."""
+    if not re.sub(r"[^\w]", "", t) and _NOISE_CH.search(t):  # "~~", "ˆ", "—", "_" đứng riêng: luôn là nhiễu
+        return None
     if conf >= 60:
         return t
     if not re.sub(r"[^\w]", "", t):

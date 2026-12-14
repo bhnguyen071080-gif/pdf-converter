@@ -81,26 +81,49 @@ def _edges(proj: np.ndarray, thresh: float, gap: int = 12) -> list[int]:
     return _cluster(list(idx), gap)
 
 
-def build_grid(region, hmask, vmask):
-    """Dựng lưới ô và gộp ô (merge) theo việc có đường kẻ ngăn cách hay không."""
+def build_grid(region, hmask, vmask, gray=None):
+    """Dựng lưới ô và gộp ô (merge) theo việc có đường kẻ ngăn cách hay không.
+    gray (tùy chọn): ảnh xám cả trang, để nhận nét kẻ mờ/đứt mà bước lọc đường kẻ chỉ giữ được một phần (R53)."""
     x, y, w, h = region
     hm = hmask[y:y + h, x:x + w]
     vm = vmask[y:y + h, x:x + w]
+    ink = (gray[y:y + h, x:x + w] < 160) if gray is not None else None
     ys = _edges((hm > 0).sum(axis=1), w * 0.30)
     xs = _edges((vm > 0).sum(axis=0), 35)
     if len(ys) < 2 or len(xs) < 2:
         return None
     nr, nc = len(ys) - 1, len(xs) - 1
 
-    def has_vline(r, c):  # đường dọc bên phải ô (r, c)
+    def _cov_v(r, c):
         xx = xs[c + 1]
         seg = vm[ys[r] + 6: ys[r + 1] - 6, max(0, xx - 6): xx + 7]
-        return seg.size and (seg.max(axis=1) > 0).mean() > 0.6
+        return (seg.max(axis=1) > 0).mean() if seg.size else 0.0
 
-    def has_hline(r, c):  # đường ngang phía dưới ô (r, c)
+    def _cov_h(r, c):
         yy = ys[r + 1]
         seg = hm[max(0, yy - 6): yy + 7, xs[c] + 6: xs[c + 1] - 6]
-        return seg.size and (seg.max(axis=0) > 0).mean() > 0.6
+        return (seg.max(axis=0) > 0).mean() if seg.size else 0.0
+
+    def has_vline(r, c):  # đường dọc bên phải ô (r, c)
+        cov = _cov_v(r, c)
+        if cov > 0.6:
+            return True
+        # nét kẻ mờ/đứt quãng (bản scan): bộ lọc chỉ giữ được một phần, mực thật chạy gần suốt chiều cao ô, và đúng
+        # đường dọc đó có rõ ở ô ngay phía trên -> vẫn là đường kẻ, không gộp ô (23-9 tr.8: "8 | Bép kim phun" bị gộp).
+        # Dòng 0 (tiêu đề gộp ngang như "Thời gian") không áp dụng (R53)
+        if ink is None or r == 0 or cov < 0.3 or _cov_v(r - 1, c) <= 0.6:
+            return False
+        xx = xs[c + 1]
+        return bool(ink[ys[r] + 6: ys[r + 1] - 6, max(0, xx - 6): xx + 7].max(axis=1).mean() > 0.75)
+
+    def has_hline(r, c):  # đường ngang phía dưới ô (r, c)
+        cov = _cov_h(r, c)
+        if cov > 0.6:
+            return True
+        if ink is None or c == 0 or cov < 0.3 or _cov_h(r, c - 1) <= 0.6:
+            return False
+        yy = ys[r + 1]
+        return bool(ink[max(0, yy - 6): yy + 7, xs[c] + 6: xs[c + 1] - 6].max(axis=0).mean() > 0.75)
 
     parent = {(r, c): (r, c) for r in range(nr) for c in range(nc)}
 
@@ -314,7 +337,7 @@ def _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, poo
 
 
 def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool = True) -> dict | None:
-    g = build_grid(region, hmask, vmask)
+    g = build_grid(region, hmask, vmask, gray)
     if not g:
         return None
     ys, xs, spans = g["ys"], g["xs"], g["spans"]
@@ -472,6 +495,8 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         words = [(of.clean_word(t, c), a, b) for (t, a, b), c in zip(ln["words"], ln["wconf"])
                  if not (c < mk.CONF_DROP and mk.word_in_marks(a, b, ln, marks))]
         words = [w for w in words if w[0]]  # bỏ từ rác do con dấu/chữ ký (R52)
+        if ln["conf"] < 30:  # cả dòng gần như không đọc được (mép giấy, ghim, vết bẩn): bỏ, không ghi chữ rác (R52)
+            continue
         segs = split_segments(words) if words else []
         segs = [(x, of.fix_text(t)) for x, t in segs]  # khôi phục dấu cụm quen thuộc, mã QC/RTG (R51)
         if not segs:
