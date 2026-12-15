@@ -23,14 +23,15 @@ PHRASES = [
     "đội cơ giới", "đội phó", "kỹ thuật", "tổ trưởng", "tổ sửa chữa", "chức vụ", "tình trạng kỹ thuật",
     "tình trạng", "xuất xứ", "số lượng", "đơn vị", "tên vật tư", "bảo hành", "định mức", "thực hiện",
     "ống thủy lực", "vòng bi", "di chuyển", "cần trục", "xe con", "hộp số", "ấn độ", "thụy điển",
-    "kế hoạch", "bảo dưỡng", "lập biên bản", "xác định", "chủng loại", "nội dung", "chống bão", "động cơ", "nhật bản", "hàn quốc", "trung quốc", "việt nam", "cấp mới", "thu hồi",
+    "kế hoạch", "bảo dưỡng", "hoạt động", "lập biên bản", "xác định", "chủng loại", "nội dung", "chống bão", "động cơ", "nhật bản", "hàn quốc", "trung quốc", "việt nam", "cấp mới", "thu hồi",
     # không đưa từ đơn ngắn (mới, hỏng...) vào đây: trùng chữ nền với từ khác (mỗi, hồng) sẽ sửa sai
 ]
 
 # Sửa cả chữ (không chỉ dấu): lỗi đọc nhầm lặp lại, đã đối chiếu ảnh gốc 2 file VT DVSC T8.
 _WORD_FIX = [
     (re.compile(r"\bCo phan\b"), "Cổ phần"), (re.compile(r"\bco phan\b"), "cổ phần"),
-    (re.compile(r"\bOng(?=\s?:)"), "Ông"),  # "Ong: Lâm Hữu Hải" (danh sách thành phần)
+    (re.compile(r"\bOng(?=\s?:)"), "Ông"),
+    (re.compile(r"\bM\w{0,2}u?\s?:\s?(?=BM\s?:)"), "Mẫu: "),  # ô mẫu biểu "Miu: BM: 02.03" (T12)  # "Ong: Lâm Hữu Hải" (danh sách thành phần)
 ]
 
 _JUNK_CH = re.compile(r"[*#{}<>~=@$%^\\]")
@@ -124,10 +125,40 @@ def clean_word(t: str, conf: float) -> str | None:
     return core
 
 
-def fix_text(s: str) -> str:
-    """Áp toàn bộ bước sửa cho một đoạn chữ OCR."""
+_TAIL_SYM = re.compile(r"(?:\s+(?:[~©®?°=«»‹›<>\-—_'\"`^*•·✓√¬]+|[^\W\d_]))+\s*$")
+
+
+def strip_tail_marks(s: str, cell: bool = False) -> str:
+    """Bỏ ký hiệu đứng lẻ ở CUỐI dòng/ô do dấu tích, nét bút tay bên cạnh chữ in bị đọc thành ký tự
+    ("Bảo dưỡng cấp I ~", "… I ©", "… I Ỗ"). Dấu câu . , : ; giữ lại vì bản gốc có thể có thật ("kế hoạch .").
+    Chỉ bỏ ký hiệu, hoặc MỘT chữ cái có dấu tiếng Việt / chữ thường, đứng riêng sau khoảng trắng; không bỏ nếu cả ô chỉ có
+    ký hiệu đó. Gạch "-" cuối DÒNG chữ giữ lại ("Cảng Hải Phòng -" rồi xuống dòng), chỉ bỏ trong ô bảng (R54)."""
+    m = _TAIL_SYM.search(s)
+    if not m or not s[:m.start()].strip():
+        return s
+    toks = m.group(0).split()
+    # đi từ cuối về: bỏ dần từng ký hiệu nhiễu, dừng ở token cần giữ
+    n_drop = 0
+    for t in reversed(toks):
+        if len(t) == 1 and t.isalpha() and not (_MARKS_ANY.search(t) or t.islower()):
+            break  # chữ hoa không dấu (I, V, A, B) có thể là cấp/loại thật ("cấp I", "Bên A")
+        if not cell and t == "-":
+            break
+        n_drop += 1
+    if not n_drop:
+        return s
+    keep = toks[:len(toks) - n_drop]
+    return (s[:m.start()] + (" " + " ".join(keep) if keep else "")).rstrip()
+
+
+_MARKS_ANY = re.compile("[À-ỹĐđ]")
+
+
+def fix_text(s: str, cell: bool = False) -> str:
+    """Áp toàn bộ bước sửa cho một đoạn chữ OCR (cell=True: chữ trong ô bảng)."""
     if not s or not s.strip():
         return s
+    s = strip_tail_marks(s, cell)
     for rx, rep in _WORD_FIX:
         s = rx.sub(rep, s)
     return fix_codes(restore_marks(s))

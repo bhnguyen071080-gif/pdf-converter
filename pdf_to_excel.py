@@ -178,6 +178,161 @@ def _ocr_cell_conf(crop) -> tuple[str, float]:
     return txt, (conf if txt else 100.0)
 
 
+def _cell_align(crop, border: int = 12) -> str | None:
+    """Canh lề chữ trong ô theo bản gốc (R54): 'center' nếu khoảng trống hai bên gần bằng nhau, 'right' nếu chữ sát phải,
+    còn lại 'left'. crop: ảnh ô đã cắt (có viền trắng `border` thêm vào); None nếu ô trống."""
+    if crop is None:
+        return None
+    bw = (crop < 140).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(bw, connectivity=8)
+    comps = [st[i] for i in range(1, n) if st[i][4] >= 6]
+    if not comps:
+        return None
+    # chỉ tính nét cao cỡ chữ: bỏ nét thấp (dấu tích tay "‿", "~", dấu chấm) để không làm lệch phép đo
+    hmed = float(np.median([c[3] for c in comps]))
+    comps = [c for c in comps if c[3] >= 0.5 * hmed] or comps
+    x0 = min(c[0] for c in comps)
+    x1 = max(c[0] + c[2] for c in comps) - 1
+    w = crop.shape[1] - 2 * border
+    left, right = x0 - border, w - (x1 - border) - 1
+    if w <= 0 or left + right < 0.12 * w:  # chữ gần kín ô: không phân biệt được -> để mặc định
+        return None
+    if abs(left - right) <= max(25, 0.2 * (left + right)):
+        return "center"
+    return "right" if right < left * 0.4 else "left"
+
+
+def _table_align(crops: dict, nr: int, nc: int, hdr: int) -> list[list]:
+    """Canh lề từng ô; phần thân bảng lấy theo đa số trong cột (≥ 60%) để nét bút tay cạnh chữ (dấu tích) không làm
+    lệch một vài ô (T12: cột Hạng mục)."""
+    al = [[_cell_align(crops.get((r, c))) for c in range(nc)] for r in range(nr)]
+    for c in range(nc):
+        vals = [al[r][c] for r in range(hdr, nr) if al[r][c]]
+        if vals:
+            top = max(set(vals), key=vals.count)
+            if vals.count(top) >= 0.6 * len(vals):
+                for r in range(hdr, nr):
+                    if al[r][c]:
+                        al[r][c] = top
+    return al
+
+
+# ---------------------------------------------------------------- ô nghi ngờ: phóng to + danh mục thiết bị (R55)
+ZOOM = 3.0
+_CONFUSE = str.maketrans({"T": "1", "I": "1", "L": "1", "|": "1", "]": "1", "[": "1", "!": "1", "O": "0", "Q": "0",
+                          "D": "0", "S": "5", "B": "8", "Z": "2"})
+
+
+def _equip_key(s: str) -> str:
+    """Khóa so tên thiết bị: chữ hoa, bỏ khoảng trắng/gạch/chấm ("RTG 21" -> "RTG21")."""
+    return re.sub(r"[\s\-\.]", "", s.upper())
+
+
+_EQUIP: dict | None = None
+
+
+def equipment_names() -> dict:
+    """Danh mục tên phương tiện/thiết bị đã biết (lấy từ mẫu kế hoạch BD): khóa -> tên chuẩn."""
+    global _EQUIP
+    if _EQUIP is None:
+        _EQUIP = {}
+        for t in tu.load_templates():
+            for r in t.get("rows", []):
+                if r.get("name"):
+                    _EQUIP.setdefault(_equip_key(r["name"]), r["name"])
+    return _EQUIP
+
+
+def match_equipment(txt: str) -> str | None:
+    """Tên thiết bị chuẩn nếu `txt` khớp danh mục; nếu không khớp thẳng thì thử theo nhóm ký tự hay nhầm (1/T/I/], 0/O…),
+    chỉ nhận khi ra đúng MỘT tên ("R1G2]" -> "RTG 21")."""
+    eq = equipment_names()
+    k = _equip_key(txt)
+    if not k:
+        return None
+    if k in eq:
+        return eq[k]
+    hits = {v for kk, v in eq.items() if kk.translate(_CONFUSE) == k.translate(_CONFUSE)}
+    return hits.pop() if len(hits) == 1 else None
+
+
+def zoom_crop(crop, zoom: float = ZOOM):
+    """Phóng to ô (mặc định 3 lần) và làm nét (unsharp mask) để đọc lại / hiện cho người dùng xem."""
+    big = cv2.resize(crop, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
+    blur = cv2.GaussianBlur(big, (0, 0), 2.0)
+    return cv2.addWeighted(big, 1.6, blur, -0.6, 0)
+
+
+def _reread_zoom(crop) -> list[tuple[float, str]]:
+    """Đọc lại ô ở ảnh phóng to + làm nét (xám và đen trắng Otsu); trả các bản đọc (độ tin cậy, chữ)."""
+    z = zoom_crop(crop)
+    out = []
+    for v in (z, cv2.threshold(z, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]):
+        lines = ou._ocr_variant(v, 7, ZOOM)
+        if lines:
+            n = sum(len(l["text"]) for l in lines) or 1
+            out.append((sum(l["conf"] * len(l["text"]) for l in lines) / n, ou.clean_text(" ".join(l["text"] for l in lines))))
+    return out
+
+
+def _recheck_suspects(cells, spans, crops, got, hdr, review, pool, lang):
+    """Ô nghi ngờ = tin cậy < REVIEW_CONF, có ký tự lạ trong từ, hoặc nằm ở cột tên thiết bị mà không khớp danh mục.
+    Cắt riêng ô, phóng to 3 lần, làm nét, đọc lại; cột tên thiết bị thì đối chiếu danh mục. Sửa được chắc chắn thì thay và
+    bỏ khỏi danh sách hỏi; vẫn chưa chắc thì hỏi người dùng kèm ẢNH PHÓNG TO của ô (R55)."""
+    conf = {(r, c): cf for (r, c, rs, cs), (t, cf) in zip(spans, got)}
+    nr, nc = len(cells), len(cells[0])
+    equip_cols = set()
+    for c in range(nc):
+        vals = [cells[r][c] for r in range(hdr, nr) if cells[r][c].strip()]
+        if len(vals) >= 2 and sum(1 for v in vals if match_equipment(v)) >= 0.5 * len(vals):
+            equip_cols.add(c)
+    # kiểu viết của tài liệu: đa số ô trong cột có khoảng trắng ("RTG 21") hay viết liền ("RTG21")
+    spaced = {c: sum(" " in cells[r][c].strip() for r in range(hdr, nr) if cells[r][c].strip()) * 2
+              >= sum(1 for r in range(hdr, nr) if cells[r][c].strip()) for c in equip_cols}
+    todo = []
+    for (r, c, rs, cs) in spans:
+        t = cells[r][c].strip()
+        cr = crops.get((r, c))
+        if r < hdr or not t or cr is None or _NUMLIKE.match(t):
+            continue
+        in_eq = c in equip_cols and len(_equip_key(t)) <= 12  # ô ghi nhiều thiết bị ("RTG17-RTG18-…") không xét
+        if in_eq and _equip_key(t) in equipment_names():
+            continue
+        if in_eq or conf.get((r, c), 100) < REVIEW_CONF or ou._SUSPECT.search(t):
+            todo.append((r, c, in_eq))
+    if not todo:
+        return
+    rereads = list(pool.map(lambda a: _in_lang(lang, _reread_zoom, crops[(a[0], a[1])]), todo))
+    for (r, c, in_eq), reads in zip(todo, rereads):
+        old = cells[r][c]
+        new, why = None, None
+        if in_eq:
+            for cand in [old] + [t for _, t in sorted(reads, reverse=True)]:
+                m = match_equipment(cand)
+                if m:
+                    new = m if spaced.get(c) else _equip_key(m)
+                    break
+            if not new:
+                why = "tên thiết bị không có trong danh mục"
+        else:
+            ok = [(cf, t) for cf, t in reads if t and not ou._SUSPECT.search(t) and cf >= REVIEW_CONF]
+            if ok:
+                new = max(ok)[1]
+        rv = next((v for v in review if v["r"] == r and v["c"] == c), None)
+        if new:
+            cells[r][c] = new
+            if rv:
+                review.remove(rv)
+            continue
+        png = _png(zoom_crop(crops[(r, c)]), max_w=1400)  # ảnh ô phóng to để người dùng tự nhìn và sửa
+        if rv:
+            rv["png"] = png
+            rv["why"] = why or rv.get("why")
+        else:
+            review.append({"r": r, "c": c, "conf": round(conf.get((r, c), 0)), "text": old, "png": png,
+                           "why": why or "ô có ký tự lạ, đã phóng to đọc lại vẫn chưa chắc"})
+
+
 def _png(gray_crop, max_w: int = 900) -> bytes:
     """PNG nhỏ của vùng ảnh xám (để hiện ở bước xem trước)."""
     h, w = gray_crop.shape[:2]
@@ -383,17 +538,20 @@ def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool
     for (r, c, rs, cs), (t, cf), cr in zip(spans, got, crops_l):
         if t.strip() and cf < REVIEW_CONF and cr is not None and cells[r][c] == t:
             review.append({"r": r, "c": c, "conf": round(cf), "text": t, "png": _png(cr)})
+    if not tpl:  # ô nghi ngờ: phóng to, làm nét, đọc lại, đối chiếu danh mục thiết bị (R55)
+        _recheck_suspects(cells, spans, crops, got, header_rows, review, pool, lang)
     if not tpl:  # sửa lỗi chữ tiếng Việt quen thuộc (R51); ô chưa chắc vẫn được hỏi lại, hiện chữ đã sửa
         for r in range(nr):
             for c in range(nc):
                 if cells[r][c] and not _NUMLIKE.match(cells[r][c].strip()):
-                    cells[r][c] = of.fix_text(cells[r][c])
+                    cells[r][c] = of.fix_text(cells[r][c], cell=True)
         for rv in review:
             rv["text"] = cells[rv["r"]][rv["c"]]
     if tpl:
         return _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, pool, ou.cur_lang(), mem, review)
     return {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "y_edges": ys, "cells": cells,
-            "spans": tu.clean_spans(spans, nr, nc), "header_rows": header_rows, "review": review}
+            "spans": tu.clean_spans(spans, nr, nc), "header_rows": header_rows, "review": review,
+            "align": _table_align(crops, nr, nc, header_rows)}
 
 
 # ---------------------------------------------------------------- xử lý trang scan
@@ -408,12 +566,14 @@ def find_text_boxes(binary: np.ndarray, regions) -> list[tuple[int, int, int, in
             continue
         if any(x < rx + rw and rx < x + w and y < ry + rh and ry < y + h for rx, ry, rw, rh in regions):
             continue
-        def edge(a, axis):  # cạnh khung: ≥ 85% vị trí dọc theo cạnh có nét mực (nét mảnh, lệch nhẹ vẫn đạt)
-            return a.max(axis=axis).mean() / 255 > 0.85
-        if not (edge(inv[max(0, y - 2):y + 9, x:x + w], 0) and edge(inv[y + h - 9:y + h + 2, x:x + w], 0)
-                and edge(inv[y:y + h, max(0, x - 2):x + 9], 1) and edge(inv[y:y + h, x + w - 9:x + w + 2], 1)):
+        def edge(a, axis):  # cạnh khung: ≥ 80% vị trí dọc theo cạnh có nét mực (nét mảnh, lệch nhẹ vẫn đạt)
+            return a.max(axis=axis).mean() / 255 > 0.8
+        # dải dò cạnh rộng 20 điểm ảnh: khung hơi nghiêng (bản scan) vẫn nhận (T12: ô "Mẫu: BM: 02.03" bị bỏ sót) (R54)
+        b = 20
+        if not (edge(inv[max(0, y - 2):y + b, x:x + w], 0) and edge(inv[y + h - b:y + h + 2, x:x + w], 0)
+                and edge(inv[y:y + h, max(0, x - 2):x + b], 1) and edge(inv[y:y + h, x + w - b:x + w + 2], 1)):
             continue
-        inner = inv[y + 10:y + h - 10, x + 10:x + w - 10]
+        inner = inv[y + b:y + h - b, x + b:x + w - b]
         if inner.size and 0.01 < inner.mean() / 255 < 0.45:
             out.append((x, y, w, h))
     return out
@@ -495,6 +655,11 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
         words = [(of.clean_word(t, c), a, b) for (t, a, b), c in zip(ln["words"], ln["wconf"])
                  if not (c < mk.CONF_DROP and mk.word_in_marks(a, b, ln, marks))]
         words = [w for w in words if w[0]]  # bỏ từ rác do con dấu/chữ ký (R52)
+        # dấu câu đứng riêng mà thật ra là một phần nét ký/nét bút (T12: "Tổ sửa chữa 2 ." – nét ký sau số 2) (R55)
+        # (chỉ xét dấu câu ở CUỐI dòng: dấu câu giữa dòng là chữ in thật)
+        while words and re.fullmatch(r"[.,:;'`~-]+", words[-1][0]) and (
+                _part_of_scribble(binary, words[-1][1], words[-1][2], ln) or _near_pen_ink(img, words[-1][1], words[-1][2], ln)):
+            words.pop()
         if ln["conf"] < 30:  # cả dòng gần như không đọc được (mép giấy, ghim, vết bẩn): bỏ, không ghi chữ rác (R52)
             continue
         segs = split_segments(words) if words else []
@@ -522,6 +687,39 @@ def process_scan_page(page, pool, dpi: int = 300, img=None, figures: bool = Fals
             fu.inside((i["x"], i["y"], i.get("w", 0) or 1, i.get("h", 40)), f) for f in figs))] + figs
     items.sort(key=lambda i: (i["y"], i["x"]))
     return {"method": "ocr", "angle": round(angle, 2), "items": items, "width": binary.shape[1], "height": binary.shape[0]}
+
+
+def _part_of_scribble(binary, x0: int, x1: int, ln: dict) -> bool:
+    """Dấu câu đứng riêng nằm sát (≤ nửa cỡ chữ) một nét mực CAO hơn hẳn cỡ chữ (nét ký, nét bút tay vắt qua dòng)
+    -> coi là một phần nét ký. Gạch chân/đường kẻ là nét RỘNG mà thấp nên không bị tính."""
+    H, W = binary.shape
+    h = max(ln["h"], 20)
+    y0, y1 = max(0, ln["y"] - 2 * h), min(H, ln["y"] + 3 * h)
+    xa, xb = max(0, x0 - 3 * h), min(W, x1 + 3 * h)
+    inv = (binary[y0:y1, xa:xb] < 128).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(inv, connectivity=8)
+    bx0, bx1, by0, by1 = x0 - xa - h // 2, x1 - xa + h // 2, ln["y"] - y0 - h // 2, ln["y"] + ln["h"] - y0 + h // 2
+    for i in range(1, n):
+        cx, cy, cw, ch = st[i][:4]
+        if ch > 1.6 * h and cx <= bx1 and cx + cw >= bx0 and cy <= by1 and cy + ch >= by0:
+            return True
+    return False
+
+
+def _near_pen_ink(img, x0: int, x1: int, ln: dict) -> bool:
+    """Quanh dấu câu đứng riêng có nhiều mực MÀU (bút bi xanh/đỏ: chữ ký, dấu tích) -> dấu câu đó là mẩu nét bút còn sót
+    sau bước xóa mực màu, không phải chữ in."""
+    H, W = img.shape[:2]
+    h = max(ln["h"], 20)
+    box = img[max(0, ln["y"] - h // 2): min(H, ln["y"] + ln["h"] + h // 2), max(0, x0 - h // 2): min(W, x1 + h // 2)]
+    if box.size == 0:
+        return False
+    hsv = cv2.cvtColor(box, cv2.COLOR_BGR2HSV)
+    col = (hsv[:, :, 1] > 60) & (hsv[:, :, 2] < 230)
+    ink = (cv2.cvtColor(box, cv2.COLOR_BGR2GRAY) < 140) & ~col
+    # chữ in đen trên bản scan JPEG cũng ám màu ở viền (≈ 0,3 lần số điểm mực đen); nét bút màu thì điểm màu nhiều hơn
+    # điểm đen (T12: dấu "." cạnh chữ ký 2,8 lần; dấu ":" chữ in 0,34 lần)
+    return int(col.sum()) >= 300 and col.sum() >= 1.0 * max(1, int(ink.sum()))
 
 
 def _insert_boxes(lines: list[dict], boxes: list[dict]) -> None:
@@ -782,7 +980,8 @@ def _write_table(ws, row0: int, item: dict, col_off: int = 0) -> int:
         if fmt:
             cell.number_format = fmt
         cell.font = Font(name=FONT, size=12, bold=(r < hdr))
-        cell.alignment = Alignment(horizontal="center" if (r < hdr or kind) else "left",
+        al = (item.get("align") or [[None] * nc] * nr)[r][c]  # canh lề theo bản gốc nếu đo được (R54)
+        cell.alignment = Alignment(horizontal=al or ("center" if (r < hdr or kind) else "left"),
                                    vertical="center", wrap_text=True)
         if rs > 1 or cs > 1:
             ws.merge_cells(start_row=row0 + r, start_column=col_off + c + 1,
@@ -823,6 +1022,9 @@ def _add_image(ws, m: dict, grid: list[int], row_of: list[tuple[int, int]]):
     ws.add_image(img)
 
 
+_ROW_PX = 62  # chiều cao một hàng Excel mặc định (15pt) tính bằng điểm ảnh ở 300 DPI
+
+
 def build_workbook(results: list[dict], mode: str = "per_page", keep_marks: bool = True) -> bytes:
     """mode: 'per_page' = mỗi trang một sheet; 'merged' = gộp tất cả vào một sheet."""
     wb = Workbook()
@@ -844,9 +1046,15 @@ def build_workbook(results: list[dict], mode: str = "per_page", keep_marks: bool
             if ws.column_dimensions[letter].width is None or ws.column_dimensions[letter].width < width:
                 ws.column_dimensions[letter].width = width
         row_of: list[tuple[int, int]] = []
+        prev_bottom = None
         for it in res["items"]:
             if it["type"] == "image":
                 continue
+            # giữ khoảng trống dọc như bản gốc (chỗ ký tên, giãn dòng): mỗi ~62 điểm ảnh (= 1 hàng Excel 15pt ở 300 DPI)
+            # trống thêm thì chèn 1 hàng trống; nhờ vậy chữ ký/dấu không đè lên tên người ký (R54)
+            if prev_bottom is not None:
+                row += min(8, max(0, round((it["y"] - prev_bottom) / _ROW_PX) - 1))
+            prev_bottom = it["y"] + it.get("h", 0)
             row_of.append((it["y"], row))
             if it["type"] == "table":
                 row = _write_table(ws, row, it) + 1
@@ -855,7 +1063,7 @@ def build_workbook(results: list[dict], mode: str = "per_page", keep_marks: bool
                     if txt:
                         c = ws.cell(row=row, column=_col_index(x, grid) + 1, value=txt)
                         c.data_type = "s"
-                        c.font = Font(name=FONT, size=12)
+                        c.font = Font(name=FONT, size=12, bold=bool(it.get("bold")))  # chữ đậm như bản gốc (R54)
                         c.alignment = Alignment(vertical="center")
                 row += 1
         if keep_marks:

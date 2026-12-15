@@ -218,7 +218,10 @@ def _add_table(doc, it: dict, size: float = SIZE, page_h: int = 0):
             _set_font(run, size=fsize, bold=(r < hdr))
             p.paragraph_format.line_spacing = Pt(fsize + 1.5)  # dòng ô gọn, hàng bảng không phình
             short_num = bool(part.strip()) and bool(_NUMLIKE.match(part.strip())) and len(part.strip()) <= 12
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if (r < hdr or short_num) else WD_ALIGN_PARAGRAPH.LEFT
+            al = (it.get("align") or [[None] * nc] * nr)[r][c]  # canh lề theo bản gốc nếu đo được (R54)
+            p.alignment = {"center": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT,
+                           "left": WD_ALIGN_PARAGRAPH.LEFT}.get(al) or (
+                WD_ALIGN_PARAGRAPH.CENTER if (r < hdr or short_num) else WD_ALIGN_PARAGRAPH.LEFT)
         cell.vertical_alignment = 1  # giữa
     return tbl
 
