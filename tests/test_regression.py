@@ -883,3 +883,49 @@ def test_scan_vt_dvsc_quantities_and_headers():
     assert t8["cells"][-1][:4] == ["8", "Bép kim phun", "Cái", "6"], t8["cells"][-1]
     texts = [s for it in res[0]["items"] if it["type"] == "text" for _, s in it["segments"]]
     assert "BIÊN BẢN KIỂM TRA" in texts and "VẬT TƯ LẮP LÊN PHƯƠNG TIỆN" in texts, texts[:6]
+
+
+def test_equipment_match_and_tail_marks():
+    """R54–R55: danh mục thiết bị sửa ô đọc nhầm; ký hiệu dấu tích cuối ô bị bỏ, gạch cuối dòng chữ giữ."""
+    import ocr_fix as of
+    assert pe.match_equipment("R1G2]") == "RTG 21" and pe.match_equipment("QCI2") == "QC 12"
+    assert pe.match_equipment("RTG 99") is None and pe.match_equipment("RTG17-RTG18") is None
+    for t in ("Bảo dưỡng cấp I ~", "Bảo dưỡng cấp I ©", "Bảo dưỡng cấp I Ỗ", "Bảo dưỡng cấp I -", "Bảo dưỡng cấp I «"):
+        assert of.fix_text(t, cell=True) == "Bảo dưỡng cấp I", t
+    assert of.fix_text("tại Công ty cổ phần Cảng Hải Phòng -") == "tại Công ty cổ phần Cảng Hải Phòng -"
+    assert of.fix_text("theo kế hoạch .") == "theo kế hoạch ." and of.fix_text("Bên A") == "Bên A"
+    assert of.fix_text("Miu: BM: 02.03") == "Mẫu: BM: 02.03" and of.fix_text("thiết bị họat động") == "thiết bị hoạt động"
+
+
+def test_scan_t12_matches_original_cell_by_cell():
+    """R56: biên bản nghiệm thu BD T12 (15-12, mẫu BM 02.03): mọi dòng chữ, ô khung và ô bảng khớp bản chuẩn gõ từ ảnh
+    gốc (samples/t12_truth.py); canh giữa ô như bản gốc; không còn ký tự dấu tích."""
+    import re, unicodedata
+    sample = ROOT / "samples" / "mau_t12_15-12.pdf"
+    if not (sample.exists() and (ROOT / "samples" / "t12_truth.py").exists()):
+        print("bỏ qua: thiếu file mẫu")
+        return
+    sys.path.insert(0, str(ROOT / "samples"))  # bản chuẩn có họ tên người ký: để cùng file mẫu, không đưa lên kho công khai
+    from t12_truth import TRUTH
+
+    def norm(s):  # gộp khoảng trắng; khoảng trắng trước dấu câu không tính
+        s = re.sub(r"\s+", " ", unicodedata.normalize("NFC", s.replace("\n", " "))).strip()
+        return re.sub(r"\s+([.,:;])", r"\1", s)
+    _, res = pe.convert_pdf(sample.read_bytes(), lang="vi")
+    bad = []
+    for r in res:
+        t = TRUTH[r["page"]]
+        texts = [norm(" ".join(s for _, s in it["segments"])) for it in r["items"] if it["type"] == "text" and not it.get("boxed")]
+        boxes = [norm(" ".join(s for _, s in it["segments"])) for it in r["items"] if it["type"] == "text" and it.get("boxed")]
+        if t["box"] and norm(t["box"]) not in boxes:
+            bad.append((r["page"], "ô khung", t["box"], boxes))
+        bad += [(r["page"], "dòng", w) for w in t["lines"] if norm(w) not in texts]
+        bad += [(r["page"], "dòng thừa", x) for x in texts if x not in {norm(w) for w in t["lines"]}]
+        tbl = [it for it in r["items"] if it["type"] == "table"][0]
+        got = [[norm(c) for c in row] for row in tbl["cells"]]
+        if got != [[norm(c) for c in row] for row in t["table"]]:
+            bad.append((r["page"], "bảng", got))
+        body_align = {a for row in tbl["align"][2:] for a in row if a}
+        if body_align != {"center"}:
+            bad.append((r["page"], "canh lề", body_align))
+    assert not bad, bad

@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-15 – Khớp bản gốc từng ô: Nghiệm thu BD T12 (R54–R56)
+**Lỗi người dùng báo (file 15-12):** ký tự rác cuối cột Hạng mục (do dấu tích bút tay), "R1G2]" thay "RTG 21". Tự rà thêm: mất ô "Mẫu: BM: 02.03", ô bảng canh trái (gốc canh giữa), chữ ký đè tên, "họat động", dấu "." do nét ký. STT 1, 3, 4… đúng như bản gốc.
+**Sửa/Thêm:**
+- `ocr_fix.py`: `strip_tail_marks` bỏ ký hiệu lẻ cuối ô/dòng (gạch cuối dòng chữ giữ); cụm "hoạt động"; "Miu: BM" → "Mẫu: BM".
+- `ocr_utils.ocr_text_conf`: kết quả có ký tự lạ trong từ → đọc lại bằng biến thể/tỉ lệ khác.
+- `pdf_to_excel.py`: `_recheck_suspects` + `match_equipment` + `zoom_crop` (R55: ô nghi ngờ phóng to 3 lần, làm nét, đọc lại, đối chiếu danh mục thiết bị; chưa chắc thì hỏi kèm ảnh phóng to); `find_text_boxes` dò cạnh khung rộng hơn (khung nghiêng); `_table_align` canh lề theo gốc (đa số trong cột); `build_workbook` thêm hàng trống theo khoảng trống dọc, chữ đậm; bỏ dấu câu cuối dòng là mẩu nét ký/bút màu (`_part_of_scribble`, `_near_pen_ink`).
+- `pdf_to_word.py`: canh lề ô theo gốc.
+**Kiểm:** T12 so tự động với bản chuẩn gõ từ ảnh gốc: 168/168 mục khớp. Hồi quy 49/49 (thêm 2 bài, gồm bài so từng ô T12). 3 file cũ (23-9, 16-9, T10): chỉ có thay đổi đúng hơn (bỏ dấu câu do nét ký, giữ "Cảng Hải Phòng -" xuống dòng); số liệu kế hoạch BD T10 không đổi.
+**Ảnh hưởng:** chỉ PDF scan. Excel của mọi bản scan có thêm hàng trống ở chỗ bản gốc có khoảng trống lớn.
+
 ## 2026-12-14 – Kiểm tra hoàn thiện bản scan (R51–R53)
 **Sửa:** `pdf_to_excel.build_grid`: nét kẻ mờ/đứt ở một ô (bộ lọc chỉ giữ 30–60%) mà mực thật chạy gần suốt ô và đường đó rõ ở ô kề trước → vẫn là đường kẻ (R53; 23-9 tr.8 "8 | Bép kim phun" không còn gộp). Dòng 0 không áp dụng để giữ tiêu đề gộp ngang.
 **Thêm:** `ocr_fix.py`: cụm lập biên bản, xác định, chủng loại, nội dung, chống bão, động cơ; "Ong:" → "Ông:"; cụm chồng lên nhau được sửa cả hai; ký hiệu ~ — _ đứng riêng bị bỏ; thứ tự cụm cố định (CỘNG HOÀ không đổi qua lại). `pdf_to_excel`: bỏ dòng có độ tin cậy < 30 (vd. "EEE EEE—— nen lim —" ở mép giấy).

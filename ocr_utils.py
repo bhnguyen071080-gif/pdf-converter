@@ -395,7 +395,25 @@ def ocr_text_conf(gray: np.ndarray, psm: int = 6, extra: str = "") -> tuple[str,
             best_conf, best_txt = conf, "\n".join(l["text"] for l in lines)
         if best_conf >= GOOD_CONF:
             break
+    # ra ký tự lạ trong từ ("R1G2]" thay cho "RTG 21"): đọc lại bằng biến thể/tỉ lệ khác, lấy bản không còn ký tự lạ,
+    # tin cậy cao nhất và không rơi dấu tiếng Việt (R54)
+    if best_txt and _SUSPECT.search(best_txt):
+        cands = []
+        for sc2 in (1.0, SCALE, 2.0):
+            for v in make_variants(gray, sc2):
+                lines = _ocr_variant(v, psm, sc2, extra)
+                if not lines:
+                    continue
+                txt = "\n".join(l["text"] for l in lines)
+                conf = sum(l["conf"] * len(l["text"]) for l in lines) / max(1, sum(len(l["text"]) for l in lines))
+                if not _SUSPECT.search(txt) and _n_marks(txt) >= _n_marks(best_txt):
+                    cands.append((conf, txt))
+        if cands:
+            best_conf, best_txt = max(cands)
     return best_txt, best_conf
+
+
+_SUSPECT = re.compile(r"[\[\]{}|]|[A-Za-z]\d[A-Za-z]")
 
 
 def ocr_text(gray: np.ndarray, psm: int = 6, extra: str = "") -> str:

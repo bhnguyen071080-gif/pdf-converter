@@ -150,6 +150,15 @@ Xung đột với phần đã làm: không. Bảng theo biểu mẫu kế hoạc
 | R52 | Từ rác do con dấu/chữ ký (độ tin cậy < 60, lẫn ký tự lạ *, #, {, ~; ký hiệu ~ — _ đứng riêng) và dòng gần như không đọc được (độ tin cậy < 30) bị bỏ; dòng chưa chắc vẫn hỏi lại kèm ảnh gốc | Đạt một phần (13/12): bỏ "CÔ*XGTYCOPHẨN", "{", "#"…; chữ nằm dưới con dấu đỏ vẫn có thể sai (vd. "DICH Xx TRL AT"), app vẫn đưa vào danh sách cần xem lại |
 | R53 | Bảng scan: nét kẻ dọc/ngang mờ, đứt quãng ở một ô (nhưng rõ ở ô kề trước) vẫn là đường kẻ, không gộp nhầm hai ô; tiêu đề gộp ngang (dòng 0) giữ nguyên | Đạt (14/12): 23-9 tr.8 "8 \| Bép kim phun" tách đúng 2 ô (trước: gộp, lệch cột); tiêu đề "Thời gian / Bắt đầu – Hoàn thành" (16-9) không bị tách |
 
+## Bổ sung 15/12/2026 – Khớp bản gốc từng ô, ô nghi ngờ phóng to (R54–R56)
+Nguồn: người dùng gửi "Nghiệm thu BD T12 DVSC ký 15-12-26.pdf" + ảnh Excel app tạo, yêu cầu "kiểm tra, khớp khít trước khi ra sản phẩm" (15/12); đồng ý đề xuất R55 (15/12). STT 1, 3, 4… (thiếu 2) là đúng như bản gốc.
+Xung đột với phần đã làm: không. Bảng biểu mẫu kế hoạch BD (T10) không đổi; Excel thêm hàng trống theo khoảng trống dọc của bản gốc (bố cục thay đổi, nội dung không đổi).
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R54 | Bản scan → Excel/Word giống bản gốc: bỏ ký tự do dấu tích bút tay cạnh chữ in (~ © ? ° = « < Ỗ -); nhận ô khung "Mẫu: BM" hơi nghiêng; canh lề ô bảng (giữa/trái/phải) theo bản gốc; chữ đậm; giữ khoảng trống dọc để chữ ký không đè tên | Đạt (15/12): T12 2 trang hết ký tự dấu tích; ô "Mẫu: BM: 02.03" có; 100% ô thân bảng canh giữa như gốc; chữ ký nằm trên tên người ký |
+| R55 | Ô nghi ngờ (tin cậy < 85%, có ký tự lạ trong từ, hoặc ở cột tên thiết bị mà không có trong danh mục): cắt riêng ô, phóng to 3 lần, làm nét, đọc lại; cột tên thiết bị đối chiếu danh mục (139 tên từ mẫu kế hoạch BD, chấp nhận nhầm 1/T/I/], 0/O…, chỉ khi ra đúng 1 tên); vẫn chưa chắc thì phần xem trước hiện ẢNH PHÓNG TO ô đó để người dùng sửa tay. Dấu câu cuối dòng là mẩu nét ký/bút màu thì bỏ | Đạt (15/12): "R1G2]" → "RTG 21" (người dùng xác nhận RTG21); "Tổ sửa chữa 2 ." → "2" |
+| R56 | Bộ hồi quy so TỪNG dòng/ô với bản chuẩn gõ từ ảnh gốc (`samples/t12_truth.py`; có họ tên người ký nên không đưa lên kho công khai, bản lưu ở thư mục dự án doi-chieu-t12/) | Đạt (15/12): T12 168/168 mục khớp (khoảng trắng trước dấu câu không tính); hồi quy 49/49 |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 chưa thử file font cũ thật (TCVN3 chữ hoa có dấu chưa hỗ trợ); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.
