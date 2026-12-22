@@ -159,6 +159,13 @@ Xung đột với phần đã làm: không. Bảng biểu mẫu kế hoạch BD 
 | R55 | Ô nghi ngờ (tin cậy < 85%, có ký tự lạ trong từ, hoặc ở cột tên thiết bị mà không có trong danh mục): cắt riêng ô, phóng to 3 lần, làm nét, đọc lại; cột tên thiết bị đối chiếu danh mục (139 tên từ mẫu kế hoạch BD, chấp nhận nhầm 1/T/I/], 0/O…, chỉ khi ra đúng 1 tên); vẫn chưa chắc thì phần xem trước hiện ẢNH PHÓNG TO ô đó để người dùng sửa tay. Dấu câu cuối dòng là mẩu nét ký/bút màu thì bỏ | Đạt (15/12): "R1G2]" → "RTG 21" (người dùng xác nhận RTG21); "Tổ sửa chữa 2 ." → "2" |
 | R56 | Bộ hồi quy so TỪNG dòng/ô với bản chuẩn gõ từ ảnh gốc (`samples/t12_truth.py`; có họ tên người ký nên không đưa lên kho công khai, bản lưu ở thư mục dự án doi-chieu-t12/) | Đạt (15/12): T12 168/168 mục khớp (khoảng trắng trước dấu câu không tính); hồi quy 49/49 |
 
+## Bổ sung 22/12/2026 – Kiểm tra định kỳ và tối ưu tốc độ (R57)
+Nguồn: người dùng "khởi động kiểm tra và tối ưu ứng dụng" (22/12). App online chạy bình thường, nhật ký 20 ngày không lỗi, hồi quy 49/49.
+Xung đột với phần đã làm: không; không đổi giao diện, chức năng.
+| Mã | Yêu cầu | Trạng thái |
+|---|---|---|
+| R57 | Chuyển bản scan nhanh hơn mà không giảm độ chính xác | Đạt (22/12): T10 9 trang 52–59 → 39–45 giây (máy 4 nhân; Streamlit Cloud ít nhân hơn nên lợi nhiều hơn). Dò góc nghiêng 4–8 → 0,3 giây/trang. Ô Cộng khớp 216/220 → 238/242; chỗ hỏi lại 47 → 42; giờ/km giữ 110/113 |
+
 ## Kiểm tra hoàn thiện 1/12/2026
 Bản online kiểm bằng file mẫu `tests/data/` (mau_vn_3trang.pdf, mau_vn.docx, mau_vn.xlsx, mau_en_kythuat.pdf): tách trang 3 trang, PDF→Excel/Word (đúng "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV", "22210 CA", "04"), Word→PDF (font nhúng, đủ dấu), Dịch tài liệu. Hồi quy cục bộ 17/17 đạt.
 Chưa làm / chưa kiểm: R4 chưa thử file font cũ thật (TCVN3 chữ hoa có dấu chưa hỗ trợ); tự xoay trang 90°/180° (R5); R19 chọn vùng; R21 (chưa được đồng ý); cài trên Windows chưa thử máy thật; dịch tài liệu scan Đức/Nhật/Trung thật chưa thử online.

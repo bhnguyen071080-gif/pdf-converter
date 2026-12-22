@@ -380,7 +380,7 @@ def _fix_numeric_columns(cells, spans, crops, hdr):
                     cells[r][cc] = d
 
 
-_WL = {"stt": "0123456789.", "hours": "0123456789./", "count": "0123456789"}
+_WL = {"stt": "0123456789.", "hours": "0123456789./", "count": "0123456789", "total": "0123456789"}
 
 
 def _is_single_stroke(crop) -> bool:
@@ -404,6 +404,20 @@ def _ocr_kind(lang: str, crop, kind: str):
         t, cf = _ocr_cell_conf(crop)
         return t, cf, ink
     extra = f"-c tessedit_char_whitelist={_WL[kind]}"
+    if kind == "total":
+        # ô dòng Cộng/Tổng cộng (số in đậm, nền xám): đọc ở 3 cỡ ảnh rồi lấy số được nhiều lần đọc nhất (bằng nhau: tin cậy cao hơn).
+        # Một lần đọc dễ sai khi ảnh lệch nửa điểm ảnh (380 -> 330, 140 -> 1410) (R57)
+        votes: dict[str, list[float]] = {}
+        for f in (1.5, 2.0, 1.0):
+            g = cv2.resize(crop, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC) if f != 1.0 else crop
+            v, vc = ou.ocr_text_conf(g, psm=7, extra=extra)
+            v = v.replace("\n", " ").strip()
+            if v:
+                votes.setdefault(v, []).append(vc)
+        if votes:
+            t = max(votes, key=lambda k: (len(votes[k]), max(votes[k])))
+            return t, max(votes[t]), ink
+        kind = "count"
     if kind == "count":  # phóng 1,5 lần: số in đậm/ô thấp đọc đúng hơn (380 không còn ra 330) (R49)
         crop = cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
     t, cf = ou.ocr_text_conf(crop, psm=7, extra=extra)
@@ -463,7 +477,7 @@ def _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, poo
                     cs = 2 if c == 3 else 1
                     new_spans.append((r, c, 1, cs))
                     if c >= 3:
-                        todo.append((r, c, (xs[c], ys[r], xs[c + cs], ys[r + 1]), "count"))
+                        todo.append((r, c, (xs[c], ys[r], xs[c + cs], ys[r + 1]), "total"))
                 continue
             covered = set()
             for r0, c0, rs, cs in by_row.get(r, []):

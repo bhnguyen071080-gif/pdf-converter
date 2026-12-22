@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-22 – Kiểm tra định kỳ, tăng tốc dò góc nghiêng (R57)
+- Kiểm tra: app online chạy (GitHub Actions giữ thức 5 giờ/lần đều thành công), nhật ký Supabase 20 ngày không lỗi, hồi quy 49/49.
+- `ocr_utils.estimate_skew`: dò thô (Hough bước 0,5°) rồi tinh chỉnh ±0,4° bằng độ thẳng của đường kẻ ngang trên ảnh 1/4. Trước: 4–8 giây/trang (bước 0,1°), nay ~0,3 giây; đường kẻ sau xoay thẳng hơn ở 7/9 trang T10.
+- `pdf_to_excel._ocr_kind`: ô dòng Cộng/Tổng cộng (kiểu mới "total") đọc ở 3 cỡ ảnh, lấy số nhiều phiếu nhất (tránh 380 → 330, 140 → 1410 khi ảnh lệch nửa điểm ảnh).
+- Đo trên T10: 52–59 → 39–45 giây; ô Cộng khớp 216/220 → 238/242; chỗ hỏi lại 47 → 42; giờ/km 110/113 (không đổi).
+- Đã thử và bỏ: lọc chấm màu lẻ trong bước xóa mực màu (sửa được 30 → 50 nhưng giờ/km giảm 110 → 106).
+
 ## 2026-12-15 – Khớp bản gốc từng ô: Nghiệm thu BD T12 (R54–R56)
 **Lỗi người dùng báo (file 15-12):** ký tự rác cuối cột Hạng mục (do dấu tích bút tay), "R1G2]" thay "RTG 21". Tự rà thêm: mất ô "Mẫu: BM: 02.03", ô bảng canh trái (gốc canh giữa), chữ ký đè tên, "họat động", dấu "." do nét ký. STT 1, 3, 4… đúng như bản gốc.
 **Sửa/Thêm:**
