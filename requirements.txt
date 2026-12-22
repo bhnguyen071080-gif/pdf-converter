@@ -4,7 +4,7 @@ numpy
 pymupdf
 pdfplumber
 openpyxl
-opencv-python-headless
+opencv-python-headless<5  # OpenCV 5 đổi kết quả nhị phân hóa -> OCR lệch (đo trên T12 22/12)
 pytesseract
 reportlab
 python-docx

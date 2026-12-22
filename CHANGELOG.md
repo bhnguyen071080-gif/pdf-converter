@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-22 (chiều) – Tự học từ chỗ sửa tay, kiểm chéo số liệu, biểu mẫu BM 02.0x, nhật ký đo lường (R58–R61)
+**Thêm**
+- `form_utils.py` (mới):
+  - R60: nhận biên bản vật tư theo mã "BM: 02.03/02.06/02.07/02.08" hoặc tiêu đề cột; chuẩn tiêu đề cột theo mẫu ("SLL/S11/SHIL" → STT, "k ong/ợng" → Số lượng, "Pon vi" → Đơn vị, "Đề: Thanh thải" → Đề xuất / Thanh thải); ô đơn vị, xuất xứ, tình trạng khớp danh mục ("ông" → "ống", "Thụy điển" → "Thụy Điển"); hạng mục bỏ ký tự rác ("Bảo dưỡng cấp I 3"); ngày kiểm dd/mm/yyyy.
+  - R59: dòng Cộng/Tổng cộng của bảng thường được cộng lại từng cột; cùng STT giữa các trang của một bộ biên bản (số lượng, đơn vị, phương tiện, tên vật tư) phải khớp, trang lệch đa số được đánh dấu kèm gợi ý; 2 trang khác số lượng thì hỏi cả hai; ngày hoàn thành trước ngày bắt đầu.
+  - R58: học "máy đọc → người sửa" (cả ô, cả dòng, cụm 1–3 từ kiểu lỗi OCR) vào `pdf_tool_memory` (mục `_ocr`), tự áp lần sau (chỉ trang OCR); không học ô chỉ có số.
+- `app.py`: thông báo biểu mẫu nhận được, số chỗ kiểm chéo lệch, số chỗ đã tự áp từ bộ nhớ; nút "💾 Ghi nhớ" có với mọi bản scan; mục "🧠 Bộ nhớ sửa tay" xem và quên từng mục.
+- R61: `log_utils.write_log` ghi thêm duration_s, method, review_count, auto_fixed, form (Supabase: migration `pdf_tool_log_them_do_luong`, 5 cột mới cho phép trống). Bảng chưa có cột thì tự ghi phần cơ bản.
+**Sửa**
+- `requirements.txt`: ghim `opencv-python-headless<5`. OpenCV 5.1 (bản mới) làm T12 đọc lệch ("2ˆ"); app online sẽ tự cài bản này ở lần dựng lại kế tiếp nếu không ghim.
+- `checkbox_utils.scan_boxes`: ô tick cỡ lớn hơi nghiêng được xét góc 6×6 điểm ảnh. T12: dòng "PTTB/CCXD Bảo dưỡng ☒ Sửa chữa ☐" đúng (trước: "Bio dudng ☒ Stra chita"); 16-9 tr.12, 16: thêm "Sửa chữa ☒" đúng bản gốc.
+- `pdf_to_excel.py`: giữ ảnh ô (mảng nhỏ) đến hết bước kiểm chéo để chỗ bị đánh dấu có ảnh gốc, rồi xóa.
+**Kiểm:** hồi quy 53/53 (thêm 4 bài R58–R61; câu mẫu "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV" đúng). So từng ô bản cũ ↔ bản mới: 23-9 không đổi ô nào; 16-9 đổi 25 ô (đều là sửa theo mẫu ở trên), 3 dòng chữ tr.16 dao động nhẹ (1 dòng tốt hơn, "PHÒNG" thành "“r PHONG" kém hơn); T12 khớp bản chuẩn 100%. Giao diện chạy thử (AppTest) chuyển T12, Ghi nhớ, Tạo Excel: không lỗi. Thời gian không tăng (16-9: 124 → 95 giây trên máy kiểm).
+**Ảnh hưởng:** chỉ bước sau OCR của bảng không thuộc kế hoạch BD; kế hoạch BD, PDF có lớp chữ, tách trang, Word/Excel → PDF, dịch: không đổi. Bỏ tích "Dùng biểu mẫu đã biết" thì tắt toàn bộ phần mới.
+
 ## 2026-12-22 – Kiểm tra định kỳ, tăng tốc dò góc nghiêng (R57)
 - Kiểm tra: app online chạy (GitHub Actions giữ thức 5 giờ/lần đều thành công), nhật ký Supabase 20 ngày không lỗi, hồi quy 49/49.
 - `ocr_utils.estimate_skew`: dò thô (Hough bước 0,5°) rồi tinh chỉnh ±0,4° bằng độ thẳng của đường kẻ ngang trên ảnh 1/4. Trước: 4–8 giây/trang (bước 0,1°), nay ~0,3 giây; đường kẻ sau xoay thẳng hơn ở 7/9 trang T10.

@@ -16,6 +16,7 @@ from reportlab.pdfgen import canvas
 
 import ocr_utils as ou
 import pdf_to_excel as pe
+import template_utils as tu
 import validators as vd
 
 SAMPLE = vd.SAMPLE_VN  # "Phiếu lĩnh vật tư – Đặng Thị Hương – Quyết định số 12/QĐ-TV"
@@ -929,3 +930,89 @@ def test_scan_t12_matches_original_cell_by_cell():
         if body_align != {"center"}:
             bad.append((r["page"], "canh lề", body_align))
     assert not bad, bad
+
+
+def test_forms_crosscheck_and_memory():
+    """R58–R60 trên dữ liệu dựng sẵn: dòng Cộng lệch -> gợi ý cho ô nghi ngờ; học chỗ sửa tay rồi tự áp lần sau;
+    quên một mục; tiêu đề cột đọc lệch được chuẩn theo mẫu; hạng mục bỏ ký tự rác; ngày sai bị hỏi lại."""
+    import form_utils as fu
+
+    def page():
+        return [{"page": 1, "method": "ocr", "items": [
+            {"type": "text", "segments": [(0, "PTTB/CCXD Bio dudng ☒ Stra chita ☐")]},
+            {"type": "text", "segments": [(0, "Mẫu: BM: 02.07")]},
+            {"type": "table", "header_rows": 1, "spans": [], "review": [{"r": 2, "c": 3, "conf": 50, "text": "4"}],
+             "cells": [["SLL", "Tên vật tư", "Đơn\nVv", "k\nong", "Xuất xứ", "Bắt đầu"],
+                       ["1", "Vòng bi 6320/C3", "ông", "2", "Thụy điển", "01/12/2026"],
+                       ["2", "Bạc đồng", "cái", "4", "Việt Nam", "3l/13/2026"],
+                       ["", "Cộng", "", "7", "", ""]]}]}]
+    res = page()
+    st = fu.postprocess(res, None)
+    t = res[0]["items"][2]
+    assert t["cells"][0][:4] == ["STT", "Tên vật tư", "Đơn\nvị", "Số\nlượng"]
+    assert t["cells"][1][2] == "ống" and t["cells"][1][4] == "Thụy Điển"
+    rv = {(v["r"], v["c"]): v for v in t["review"]}
+    assert rv[(2, 3)]["suggest"] == "5" and "Cộng" in rv[(2, 3)]["why"]  # 2 + x = 7 -> x = 5
+    assert "dd/mm/yyyy" in rv[(2, 5)]["why"]
+    assert st["form_fixed"] >= 6 and st["total_flags"] == 1 and st["date_flags"] == 1
+    assert fu._task_fix("Bảo dưỡng cấp I 3") == "Bảo dưỡng cấp I" and fu._task_fix("Bảo dưỡng cấp II") is None
+    # người dùng sửa tay rồi bấm Ghi nhớ
+    res[0]["items"][0]["segments"] = [(0, "PTTB/CCXD Bảo dưỡng ☒ Sửa chữa ☐")]
+    t["cells"][2][1] = "Bạc đồng đỡ trục"
+    t["cells"][2][3] = "5"  # số: không học
+    items = fu.learn_items(res)
+    kinds = {(i["kind"], i["wrong"]): i["right"] for i in items}
+    assert kinds[("word", "Bio dudng")] == "Bảo dưỡng" and kinds[("cell", "Bạc đồng")] == "Bạc đồng đỡ trục"
+    assert not any(i["wrong"] == "4" for i in items)
+    mem = {"tpl": {}}
+    tu._apply_rows(mem, items)
+    res2 = page()
+    res2[0]["items"][0]["segments"] = [(0, "Hạng mục: Bio dudng cấp I")]
+    st2 = fu.postprocess(res2, mem)
+    assert res2[0]["items"][0]["segments"][0][1] == "Hạng mục: Bảo dưỡng cấp I"
+    assert res2[0]["items"][2]["cells"][2][1] == "Bạc đồng đỡ trục" and st2["learned"] >= 2
+    # trang có lớp chữ: không áp bộ nhớ
+    res3 = page(); res3[0]["method"] = "text"
+    assert fu.postprocess(res3, mem)["learned"] == 0
+    # quên mục "Bio dudng"
+    tu._apply_rows(mem, fu.forget_items([("word", "Bio dudng", "Bảo dưỡng")]))
+    assert ("word", "Bio dudng", "Bảo dưỡng") not in fu.memory_entries(mem)
+
+
+def test_forms_set_crosscheck_two_pages():
+    """R59: bộ biên bản 2 trang cùng dãy STT, số lượng khác nhau -> hỏi cả hai ô, không đoán."""
+    import form_utils as fu
+
+    def tb(q):
+        return {"type": "table", "header_rows": 1, "spans": [], "review": [],
+                "cells": [["Stt", "Tên vật tư", "ĐVT", "Số lượng"], ["1", "Vòng bi 6320/C3", "Vòng", "1"],
+                          ["2", "Bạc đồng đỡ trục", "Cái", q]]}
+    res = [{"page": 3, "method": "ocr", "items": [tb("4")]}, {"page": 8, "method": "ocr", "items": [tb("9")]}]
+    st = fu.postprocess(res, None)
+    assert st["set_flags"] == 2
+    assert all(any(v["r"] == 2 and v["c"] == 3 and "4 và 9" in v["why"] for v in r["items"][0]["review"]) for r in res)
+
+
+def test_scan_vt_dvsc_forms_r60():
+    """R60 trên bản scan thật 16-9 (BM 02.08/02.07/02.03/02.06): tiêu đề cột chuẩn theo mẫu, kiểm chéo bắt được
+    tên vật tư thiếu dòng 2 ở BM 02.07 trang 2 ("Ống thủy lực 3/8 inch dài" thiếu "3,7m")."""
+    sample = ROOT / "samples" / "mau_16-9.pdf"
+    if not sample.exists():
+        print("bỏ qua: thiếu file mẫu")
+        return
+    _, res = pe.convert_pdf(sample.read_bytes(), pages=[0, 1, 2, 3], lang="vi")
+    st = res[0]["forms_stat"]
+    assert len(st["forms"]) == 4 and st["form_fixed"] >= 5
+    heads = {r["page"]: [it for it in r["items"] if it["type"] == "table"][0]["cells"][0] for r in res}
+    assert heads[3][0] == "STT" and heads[4][0] == "STT" and heads[1][3] == "Số\nlượng" and heads[4][3] == "Đơn\nvị"
+    p2 = [it for it in res[1]["items"] if it["type"] == "table"][0]
+    assert any(v["r"] == 2 and v.get("suggest") == "Ống thủy lực 3/8 inch dài 3,7m" for v in p2["review"])
+    assert not any("_crop" in it for r in res for it in r["items"])  # ảnh tạm đã xóa
+
+
+def test_log_measure_columns():
+    """R61: nhật ký có cột đo lường; chưa cấu hình Supabase thì không lỗi."""
+    import log_utils
+    assert log_utils.EXTRA_COLS == ("duration_s", "method", "review_count", "auto_fixed", "form")
+    ok, msg = log_utils.write_log(None, None, "a.pdf", "pdf_to_excel", "ok", {"pages": 1, "duration_s": 3.2})
+    assert not ok and "Chưa cấu hình" in msg

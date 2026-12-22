@@ -32,6 +32,7 @@ import mark_utils as mk
 import ocr_utils as ou
 import ocr_fix as of
 import template_utils as tu
+import form_utils as fu
 
 # ---------------------------------------------------------------- nhận diện bảng
 def _cluster(vals: list[int], gap: int = 10) -> list[int]:
@@ -565,7 +566,9 @@ def extract_table_scan(gray, region, hmask, vmask, pool, mem=None, use_tpl: bool
         return _template_table(gray, lines_mask, xs, ys, spans, cells, crops, got, tpl, pool, ou.cur_lang(), mem, review)
     return {"type": "table", "y": ys[0], "x": xs[0], "h": ys[-1] - ys[0], "x_edges": xs, "y_edges": ys, "cells": cells,
             "spans": tu.clean_spans(spans, nr, nc), "header_rows": header_rows, "review": review,
-            "align": _table_align(crops, nr, nc, header_rows)}
+            "align": _table_align(crops, nr, nc, header_rows),
+            # ảnh ô (mảng nhỏ, chỉ mã hóa PNG khi bị kiểm chéo đánh dấu); xóa sau bước kiểm chéo (form_utils)
+            "_crop": {k: v for k, v in crops.items() if v is not None and k[0] >= header_rows}}
 
 
 # ---------------------------------------------------------------- xử lý trang scan
@@ -918,8 +921,15 @@ def convert_pdf(pdf_bytes: bytes, pages: list[int] | None = None, progress=None,
     out = [results[i] for i in pages]
     if use_tpl:  # áp biểu mẫu cho bảng chưa xử lý (PDF có lớp chữ) + kiểm tra chéo Cộng = tổng các dòng
         tu.postprocess(out, memory)
+        # biên bản vật tư BM 02.0x, bộ nhớ sửa tay, kiểm chéo dòng Cộng / giữa các trang (R58–R60)
+        stat = fu.postprocess(out, memory)
+        if out:
+            out[0]["forms_stat"] = stat
     else:
         tu.drop_scratch(out)
+        for r in out:
+            for it in r["items"]:
+                it.pop("_crop", None)
     return kind, out
 
 
