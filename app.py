@@ -18,6 +18,7 @@ import ui_translate
 import pdf_to_excel as pe
 import pdf_to_word as pw
 import template_utils as tu
+import form_utils as fu
 import validators as vd
 
 st.set_page_config(page_title="Chuyển đổi PDF", page_icon="📄", layout="wide")
@@ -40,6 +41,48 @@ def secret(name: str):
         return st.secrets.get(name)
     except Exception:  # chưa có secrets.toml
         return None
+
+
+def _n_review(results) -> int:
+    """Số chỗ app hỏi lại (đếm theo ô / dòng)."""
+    return sum(len(it.get("review") or []) if it["type"] == "table" else (1 if it["type"] == "text" and it.get("crop") else 0)
+               for r in results for it in r["items"])
+
+
+def _measure(results, secs, kind, force_ocr) -> dict:
+    """Số đo ghi nhật ký (R61)."""
+    fs = (results[0].get("forms_stat") if results else None) or {}
+    tpls = [it["tpl"] for r in results for it in r["items"] if it["type"] == "table" and it.get("tpl")]
+    forms = ([tpls[0]["name"]] if tpls else []) + fs.get("forms", [])
+    return {"pages": len(results), "duration_s": round(secs, 1), "method": "ocr" if force_ocr else kind,
+            "review_count": _n_review(results),
+            "auto_fixed": sum(t.get("fixed", 0) for t in tpls) + fs.get("form_fixed", 0) + fs.get("learned", 0),
+            "form": "; ".join(forms)[:200] or None}
+
+
+def memory_panel():
+    """Xem và quên các chỗ sửa tay app đã học (R58)."""
+    with st.expander("🧠 Bộ nhớ sửa tay app đã học (xem / quên)"):
+        if st.button("Tải danh sách", key="mem_load"):
+            st.session_state["mem_view"] = tu.load_memory(secret("SUPABASE_URL"), secret("SUPABASE_KEY"))
+        mem = st.session_state.get("mem_view")
+        if mem is None:
+            st.caption("Bấm 'Tải danh sách' để xem các chỗ sửa đã ghi nhớ.")
+            return
+        ent = fu.memory_entries(mem)
+        if not ent:
+            st.caption("Chưa có chỗ sửa nào được ghi nhớ.")
+            return
+        kind_txt = {"word": "cụm từ", "cell": "ô bảng", "line": "dòng"}
+        st.dataframe(pd.DataFrame([{"Loại": kind_txt[k], "Máy đọc": w, "Sửa thành": r} for k, w, r in ent]),
+                     hide_index=True, width="stretch")
+        labels = [f"{kind_txt[k]}: {w} → {r}" for k, w, r in ent]
+        pick = st.multiselect("Chọn mục ghi nhớ sai để quên", labels, key="mem_forget")
+        if pick and st.button(f"Quên {len(pick)} mục đã chọn", key="mem_forget_btn"):
+            n, msg = tu.save_learned(fu.forget_items([ent[labels.index(x)] for x in pick]),
+                                     secret("SUPABASE_URL"), secret("SUPABASE_KEY"))
+            st.session_state.pop("mem_view", None)
+            st.success(f"Đã quên {n} mục ({msg}).")
 
 
 def pdf_side():
@@ -104,9 +147,10 @@ def pdf_side():
                     cache[ckey] = copy.deepcopy((k, results))
                     while len(cache) > 4:  # giữ tối đa 4 kết quả gần nhất để không tốn bộ nhớ
                         cache.pop(next(iter(cache)))
-                st.session_state["res"] = {"name": up.name, "results": results, "secs": time.time() - t0}
+                secs = time.time() - t0
+                st.session_state["res"] = {"name": up.name, "results": results, "secs": secs}
                 log_ok, log_msg = log_utils.write_log(secret("SUPABASE_URL"), secret("SUPABASE_KEY"), up.name,
-                                                      "pdf_to_excel", "ok", {"pages": len(results)})
+                                                      "pdf_to_excel", "ok", _measure(results, secs, kind, force_ocr))
                 st.session_state["log_msg"] = log_msg if not log_ok else None
             except Exception as e:  # noqa: BLE001
                 log_utils.write_log(secret("SUPABASE_URL"), secret("SUPABASE_KEY"), up.name, "pdf_to_excel",
@@ -132,6 +176,17 @@ def pdf_side():
             st.info(f"📋 Đã nhận ra biểu mẫu **{tpls[0]['name']}** ({len(tpls)} bảng): tiêu đề lấy từ mẫu, "
                     f"tự sửa **{nfix} ô** theo mẫu (tên phương tiện, giờ/km, số). Máy suy luận bằng các dòng Cộng/Tổng cộng và thứ tự danh sách phương tiện; "
                     "chỉ hỏi lại số còn nghi vấn bên dưới. Sửa xong bấm **💾 Ghi nhớ** để tháng sau máy làm đúng hơn.")
+        fs = (results[0].get("forms_stat") if results else None) or {}
+        if fs.get("forms"):
+            st.info(f"📋 Đã nhận ra **{', '.join(fs['forms'])}** ({fs['form_tables']} bảng): tự sửa **{fs['form_fixed']} ô** "
+                    "theo mẫu (tiêu đề cột, đơn vị, xuất xứ, tình trạng, hạng mục, ngày).")
+        chk = fs.get("total_flags", 0) + fs.get("set_flags", 0) + fs.get("date_flags", 0)
+        if chk:
+            st.warning(f"🔎 Kiểm chéo số liệu phát hiện **{chk} chỗ lệch**: dòng Cộng khác tổng các dòng "
+                       f"({fs.get('total_flags', 0)}), khác giữa các trang cùng bộ biên bản ({fs.get('set_flags', 0)}), "
+                       f"ngày sai ({fs.get('date_flags', 0)}). Các chỗ này nằm trong danh sách cần xem bên dưới, kèm gợi ý.")
+        if fs.get("learned"):
+            st.success(f"🧠 Đã tự áp **{fs['learned']} chỗ sửa** học được từ những lần bạn sửa tay trước đây.")
         inf = [(r["page"], v) for r in results for it in r["items"] if it["type"] == "table" for v in it.get("inferred", [])]
         if inf:
             with st.expander(f"🧮 Máy tự suy ra {len(inf)} ô tổng đọc trống (từ tổng các dòng) – bấm để xem"):
@@ -214,11 +269,15 @@ def pdf_side():
                     st.info("Trang này không có chỗ nào chưa chắc chắn.")
 
         st.divider()
-        if tpls and st.button("💾 Ghi nhớ bản đã sửa cho các tháng sau"):
-            items = tu.learn_items(results)
+        any_ocr = any(r.get("method") == "ocr" for r in results)
+        if (tpls or any_ocr) and st.button("💾 Ghi nhớ chỗ đã sửa để lần sau app tự sửa",
+                                           help="Ô/dòng bạn đã sửa ở phần xem trước được lưu lại (dùng chung mọi máy). "
+                                                "Lần sau gặp đúng chữ đó, app tự sửa. Số lượng/ngày không được học."):
+            items = tu.learn_items(results) + fu.learn_items(results)
             n, msg = tu.save_learned(items, secret("SUPABASE_URL"), secret("SUPABASE_KEY"))
-            st.success(f"Đã ghi nhớ {n} mục (danh sách phương tiện, giờ hoạt động, chỗ đã sửa): {msg}. "
-                       "Lần chuyển sau, máy tự áp dụng.")
+            st.success(f"Đã ghi nhớ {n} mục: {msg}. Lần chuyển sau, máy tự áp dụng." if n else
+                       "Chưa có chỗ nào bạn sửa so với bản máy đọc, không có gì để ghi nhớ.")
+        memory_panel()
         base = up.name.rsplit(".", 1)[0]
         cx, cw = st.columns(2)
         with cx:

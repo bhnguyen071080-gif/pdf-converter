@@ -53,6 +53,11 @@ def scan_boxes(binary: np.ndarray, avoid: list[tuple[int, int, int, int]] | None
             continue  # không phải khung kín (chữ cái, hình khác)
         q = 4  # khối góc cố định 4×4: nét khung mảnh 1–2 điểm ảnh vẫn đạt, chữ tròn (o, ô, 0) thì góc trống
         corners = (box[:q, :q].mean(), box[:q, w - q:].mean(), box[h - q:, :q].mean(), box[h - q:, w - q:].mean())
+        if sum(c >= 0.35 for c in corners) < 3 and min(w, h) >= 60:
+            # ô lớn hơi nghiêng: góc lệch 1–2 điểm ảnh khỏi khối 4×4 -> xét khối 6×6
+            q6 = 6
+            corners = (box[:q6, :q6].mean(), box[:q6, w - q6:].mean(), box[h - q6:, :q6].mean(),
+                       box[h - q6:, w - q6:].mean())
         if sum(c >= 0.35 for c in corners) < 3:
             continue  # chữ tròn (o, ô, 0) không có góc vuông
         ins = t + 2
